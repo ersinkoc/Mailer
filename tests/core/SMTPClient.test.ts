@@ -160,7 +160,7 @@ describe('SMTPClient', () => {
       expect(mockConnection.sendCommand).toHaveBeenCalledWith('MAIL FROM:<sender@example.com>');
       expect(mockConnection.sendCommand).toHaveBeenCalledWith('RCPT TO:<recipient@example.com>');
       expect(mockConnection.sendCommand).toHaveBeenCalledWith('DATA');
-      expect(mockConnection.sendMessageData).toHaveBeenCalledTimes(1);
+      expect(mockConnection.sendMessageData.mock.calls).toHaveLength(1);
     });
 
     it('should handle multiple recipients', async () => {
@@ -239,8 +239,8 @@ describe('SMTPClient', () => {
 
       await client.send(htmlMessage);
 
-      const dataCall = mockConnection.sendMessageData.mock.calls.find(
-        call => call[0]?.includes('Content-Type: text/html')
+      const dataCall = mockConnection.sendMessageData.mock.calls.find((call) =>
+        call[0]?.includes('Content-Type: text/html'),
       );
       expect(dataCall).toBeDefined();
     });
@@ -256,8 +256,8 @@ describe('SMTPClient', () => {
 
       await client.send(multipartMessage);
 
-      const dataCall = mockConnection.sendMessageData.mock.calls.find(
-        call => call[0]?.includes('Content-Type: multipart/alternative')
+      const dataCall = mockConnection.sendMessageData.mock.calls.find((call) =>
+        call[0]?.includes('Content-Type: multipart/alternative'),
       );
       expect(dataCall).toBeDefined();
     });
@@ -284,8 +284,8 @@ describe('SMTPClient', () => {
 
       await client.send(customHeaderMessage);
 
-      const headerCalls = mockConnection.sendMessageData.mock.calls.filter(
-        call => call[0]?.includes('X-Custom-Header: Custom Value')
+      const headerCalls = mockConnection.sendMessageData.mock.calls.filter((call) =>
+        call[0]?.includes('X-Custom-Header: Custom Value'),
       );
       expect(headerCalls.length).toBeGreaterThan(0);
     });
@@ -300,8 +300,8 @@ describe('SMTPClient', () => {
 
       await client.send(priorityMessage);
 
-      const priorityCalls = mockConnection.sendMessageData.mock.calls.filter(
-        call => call[0]?.includes('X-Priority: 1 (Highest)')
+      const priorityCalls = mockConnection.sendMessageData.mock.calls.filter((call) =>
+        call[0]?.includes('X-Priority: 1 (Highest)'),
       );
       expect(priorityCalls.length).toBeGreaterThan(0);
     });
@@ -333,13 +333,13 @@ describe('SMTPClient', () => {
 
       await client.send(replyMessage);
 
-      const referencesCalls = mockConnection.sendMessageData.mock.calls.filter(
-        call => call[0]?.includes('References: <ref1@example.com> <ref2@example.com>')
+      const referencesCalls = mockConnection.sendMessageData.mock.calls.filter((call) =>
+        call[0]?.includes('References: <ref1@example.com> <ref2@example.com>'),
       );
       expect(referencesCalls.length).toBeGreaterThan(0);
 
-      const inReplyToCalls = mockConnection.sendMessageData.mock.calls.filter(
-        call => call[0]?.includes('In-Reply-To: <original@example.com>')
+      const inReplyToCalls = mockConnection.sendMessageData.mock.calls.filter((call) =>
+        call[0]?.includes('In-Reply-To: <original@example.com>'),
       );
       expect(inReplyToCalls.length).toBeGreaterThan(0);
     });
@@ -364,8 +364,8 @@ describe('SMTPClient', () => {
 
       await client.send(attachmentMessage);
 
-      const contentTypeCalls = mockConnection.sendMessageData.mock.calls.filter(
-        call => call[0]?.includes('Content-Type: multipart/mixed')
+      const contentTypeCalls = mockConnection.sendMessageData.mock.calls.filter((call) =>
+        call[0]?.includes('Content-Type: multipart/mixed'),
       );
       expect(contentTypeCalls.length).toBeGreaterThan(0);
     });
@@ -394,14 +394,14 @@ describe('SMTPClient', () => {
       await client.send(fileAttachmentMessage);
 
       // Check that filenames were included
-      const filenameCalls = mockConnection.sendMessageData.mock.calls.filter(
-        call => call[0]?.includes('filename=')
+      const filenameCalls = mockConnection.sendMessageData.mock.calls.filter((call) =>
+        call[0]?.includes('filename='),
       );
       expect(filenameCalls.length).toBeGreaterThan(0);
 
       // Check CID was included
-      const cidCalls = mockConnection.sendMessageData.mock.calls.filter(
-        call => call[0]?.includes('Content-ID: <attachment-1>')
+      const cidCalls = mockConnection.sendMessageData.mock.calls.filter((call) =>
+        call[0]?.includes('Content-ID: <attachment-1>'),
       );
       expect(cidCalls.length).toBeGreaterThan(0);
     });
@@ -451,13 +451,13 @@ describe('SMTPClient', () => {
       await client.send(encodingAttachmentMessage);
 
       // Check that different encodings were used
-      const qpCalls = mockConnection.sendMessageData.mock.calls.filter(
-        call => call[0]?.includes('Content-Transfer-Encoding: quoted-printable')
+      const qpCalls = mockConnection.sendMessageData.mock.calls.filter((call) =>
+        call[0]?.includes('Content-Transfer-Encoding: quoted-printable'),
       );
       expect(qpCalls.length).toBeGreaterThan(0);
 
-      const inlineCalls = mockConnection.sendMessageData.mock.calls.filter(
-        call => call[0]?.includes('Content-Disposition: inline')
+      const inlineCalls = mockConnection.sendMessageData.mock.calls.filter((call) =>
+        call[0]?.includes('Content-Disposition: inline'),
       );
       expect(inlineCalls.length).toBeGreaterThan(0);
     });
@@ -482,13 +482,13 @@ describe('SMTPClient', () => {
       await client.send(multipartAttachmentMessage);
 
       // Should use multipart/mixed with multipart/alternative inside
-      const mixedCalls = mockConnection.sendMessageData.mock.calls.filter(
-        call => call[0]?.includes('Content-Type: multipart/mixed')
+      const mixedCalls = mockConnection.sendMessageData.mock.calls.filter((call) =>
+        call[0]?.includes('Content-Type: multipart/mixed'),
       );
       expect(mixedCalls.length).toBeGreaterThan(0);
 
-      const altCalls = mockConnection.sendMessageData.mock.calls.filter(
-        call => call[0]?.includes('Content-Type: multipart/alternative')
+      const altCalls = mockConnection.sendMessageData.mock.calls.filter((call) =>
+        call[0]?.includes('Content-Type: multipart/alternative'),
       );
       expect(altCalls.length).toBeGreaterThan(0);
     });
@@ -510,8 +510,8 @@ describe('SMTPClient', () => {
 
       await client.send(htmlAttachmentMessage);
 
-      const htmlCalls = mockConnection.sendMessageData.mock.calls.filter(
-        call => call[0]?.includes('Content-Type: text/html')
+      const htmlCalls = mockConnection.sendMessageData.mock.calls.filter((call) =>
+        call[0]?.includes('Content-Type: text/html'),
       );
       expect(htmlCalls.length).toBeGreaterThan(0);
     });

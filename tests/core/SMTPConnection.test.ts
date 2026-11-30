@@ -252,12 +252,9 @@ describe('SMTPConnection', () => {
       connection.on('command', logged);
 
       const response = connection.sendMessageData('Subject: Test\r\n\r\n.First line\nSecond line');
-      expect(mockSocket.write).toHaveBeenCalledTimes(1);
-      expect(mockSocket.write).toHaveBeenCalledWith(
-        'Subject: Test\r\n\r\n..First line\r\nSecond line\r\n.\r\n',
-        'utf-8',
-        expect.any(Function),
-      );
+      expect(mockSocket.write.mock.calls).toEqual([
+        ['Subject: Test\r\n\r\n..First line\r\nSecond line\r\n.\r\n', 'utf-8', expect.any(Function)],
+      ]);
       expect(logged.mock.calls).toEqual([['DATA (message body omitted)']]);
 
       mockSocket.emit('data', Buffer.from('250 Queued\r\n'));
