@@ -39,8 +39,8 @@ We welcome contributions in the following areas:
 
 ### Prerequisites
 
-- Node.js 14.0.0 or higher
-- npm 6.0.0 or higher
+- Node.js 22, 24, or 26 for development checks
+- The npm version included with the development runtime
 - Git
 
 ### Clone & Install

@@ -23,7 +23,7 @@ describe('SMTPClient', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    
+
     mockConnection = {
       connect: jest.fn().mockResolvedValue(undefined),
       getState: jest.fn().mockReturnValue(SMTPState.READY),
@@ -61,7 +61,7 @@ describe('SMTPClient', () => {
           host: 'smtp.example.com',
           port: 587,
           secure: false,
-        })
+        }),
       );
     });
 
@@ -72,7 +72,7 @@ describe('SMTPClient', () => {
         expect.objectContaining({
           port: 465,
           secure: true,
-        })
+        }),
       );
     });
   });
@@ -81,34 +81,36 @@ describe('SMTPClient', () => {
     it('should establish connection and authenticate', async () => {
       await client.connect();
 
-      expect(mockConnection.connect).toHaveBeenCalled();
-      expect(mockConnection.upgradeToTLS).toHaveBeenCalled();
-      expect(mockAuth.authenticate).toHaveBeenCalledWith({
-        user: 'test@example.com',
-        pass: 'password',
-      });
+      expect(mockConnection.connect.mock.calls.length).toBeGreaterThan(0);
+      expect(mockConnection.upgradeToTLS.mock.calls.length).toBeGreaterThan(0);
+      expect(mockAuth.authenticate.mock.calls).toContainEqual([
+        {
+          user: 'test@example.com',
+          pass: 'password',
+        },
+      ]);
     });
 
     it('should skip STARTTLS for secure connections', async () => {
       const secureClient = new SMTPClient({ ...defaultOptions, secure: true });
       mockConnection.isSecure.mockReturnValue(true);
-      
+
       await secureClient.connect();
 
-      expect(mockConnection.upgradeToTLS).not.toHaveBeenCalled();
+      expect(mockConnection.upgradeToTLS.mock.calls).toHaveLength(0);
     });
 
     it('should skip STARTTLS if not available', async () => {
       mockConnection.getCapabilities.mockReturnValue({});
-      
+
       await client.connect();
 
-      expect(mockConnection.upgradeToTLS).not.toHaveBeenCalled();
+      expect(mockConnection.upgradeToTLS.mock.calls).toHaveLength(0);
     });
 
     it('should skip authentication if no auth provided', async () => {
       const noAuthClient = new SMTPClient({ host: 'smtp.example.com' });
-      
+
       await noAuthClient.connect();
 
       expect(SMTPAuth).not.toHaveBeenCalled();
@@ -117,10 +119,10 @@ describe('SMTPClient', () => {
     it('should reuse existing connection if already connected', async () => {
       await client.connect();
       mockConnection.connect.mockClear();
-      
+
       await client.connect();
 
-      expect(mockConnection.connect).not.toHaveBeenCalled();
+      expect(mockConnection.connect.mock.calls).toHaveLength(0);
     });
   });
 
@@ -157,9 +159,13 @@ describe('SMTPClient', () => {
         },
       });
 
-      expect(mockConnection.sendCommand).toHaveBeenCalledWith('MAIL FROM:<sender@example.com>');
-      expect(mockConnection.sendCommand).toHaveBeenCalledWith('RCPT TO:<recipient@example.com>');
-      expect(mockConnection.sendCommand).toHaveBeenCalledWith('DATA');
+      expect(mockConnection.sendCommand.mock.calls).toContainEqual([
+        'MAIL FROM:<sender@example.com>',
+      ]);
+      expect(mockConnection.sendCommand.mock.calls).toContainEqual([
+        'RCPT TO:<recipient@example.com>',
+      ]);
+      expect(mockConnection.sendCommand.mock.calls).toContainEqual(['DATA']);
       expect(mockConnection.sendMessageData.mock.calls).toHaveLength(1);
     });
 
@@ -197,8 +203,12 @@ describe('SMTPClient', () => {
 
       await client.send(addressMessage);
 
-      expect(mockConnection.sendCommand).toHaveBeenCalledWith('MAIL FROM:<sender@example.com>');
-      expect(mockConnection.sendCommand).toHaveBeenCalledWith('RCPT TO:<recipient@example.com>');
+      expect(mockConnection.sendCommand.mock.calls).toContainEqual([
+        'MAIL FROM:<sender@example.com>',
+      ]);
+      expect(mockConnection.sendCommand.mock.calls).toContainEqual([
+        'RCPT TO:<recipient@example.com>',
+      ]);
     });
 
     it('should handle rejected recipients', async () => {
@@ -268,7 +278,7 @@ describe('SMTPClient', () => {
 
       await client.send(basicMessage);
 
-      expect(mockConnection.connect).toHaveBeenCalled();
+      expect(mockConnection.connect.mock.calls.length).toBeGreaterThan(0);
     });
 
     it('should include custom headers', async () => {
@@ -318,8 +328,12 @@ describe('SMTPClient', () => {
 
       await client.send(angleMessage);
 
-      expect(mockConnection.sendCommand).toHaveBeenCalledWith('MAIL FROM:<sender@example.com>');
-      expect(mockConnection.sendCommand).toHaveBeenCalledWith('RCPT TO:<recipient@example.com>');
+      expect(mockConnection.sendCommand.mock.calls).toContainEqual([
+        'MAIL FROM:<sender@example.com>',
+      ]);
+      expect(mockConnection.sendCommand.mock.calls).toContainEqual([
+        'RCPT TO:<recipient@example.com>',
+      ]);
     });
 
     it('should include references and inReplyTo headers', async () => {
@@ -421,7 +435,9 @@ describe('SMTPClient', () => {
         .mockResolvedValueOnce('250 Recipient OK')
         .mockResolvedValueOnce('354 Start mail input');
 
-      await expect(client.send(badAttachmentMessage)).rejects.toThrow('Failed to read attachment file');
+      await expect(client.send(badAttachmentMessage)).rejects.toThrow(
+        'Failed to read attachment file',
+      );
     });
 
     it('should handle attachments with different encodings', async () => {
@@ -524,14 +540,9 @@ describe('SMTPClient', () => {
     });
 
     it('should throw if connection is null after connect attempt', async () => {
-      // Create a custom client with modified connect behavior
       const badClient = new SMTPClient(defaultOptions);
-      
-      // Override the connect method to set connection to null
-      badClient.connect = jest.fn().mockImplementation(async function(this: any) {
-        this.connection = null;
-      });
-      
+      jest.spyOn(badClient, 'connect').mockResolvedValue(undefined);
+
       await expect(badClient.send(basicMessage)).rejects.toThrow('Connection not established');
     });
 
@@ -543,12 +554,14 @@ describe('SMTPClient', () => {
 
       mockConnection.sendCommand
         .mockResolvedValueOnce('250 Sender OK')
-        .mockResolvedValueOnce('250 Recipient 1 OK')  // First recipient accepted
-        .mockResolvedValueOnce('250 Recipient 2 OK')  // Second recipient accepted
+        .mockResolvedValueOnce('250 Recipient 1 OK') // First recipient accepted
+        .mockResolvedValueOnce('250 Recipient 2 OK') // Second recipient accepted
         .mockResolvedValueOnce('354 Start mail input');
       mockConnection.sendMessageData.mockRejectedValueOnce(new Error('Generic error'));
 
-      await expect(client.send(multiRecipientMessage)).rejects.toThrow('Failed to send message: Generic error');
+      await expect(client.send(multiRecipientMessage)).rejects.toThrow(
+        'Failed to send message: Generic error',
+      );
     });
 
     it('should throw when all recipients are rejected after some accepted', async () => {
@@ -590,7 +603,7 @@ describe('SMTPClient', () => {
       // 1. We have an empty recipient list (edge case)
       // 2. The loop completes without throwing
       // 3. But accepted array is still empty
-      
+
       const emptyRecipientMessage: Message = {
         ...basicMessage,
         to: [], // Empty recipient list
@@ -600,12 +613,17 @@ describe('SMTPClient', () => {
 
       // We need to mock the createEnvelope to return an empty to array
       // This simulates a case where all recipients were filtered out
-      jest.spyOn(client as any, 'createEnvelope').mockReturnValue({
+      const internal = client as unknown as {
+        createEnvelope: (message: Message) => { from: string; to: string[] };
+      };
+      jest.spyOn(internal, 'createEnvelope').mockReturnValue({
         from: 'sender@example.com',
         to: [], // Empty array will skip the loop but still check accepted.length
       });
 
-      await expect(client.send(emptyRecipientMessage)).rejects.toThrow('All recipients were rejected');
+      await expect(client.send(emptyRecipientMessage)).rejects.toThrow(
+        'All recipients were rejected',
+      );
     });
   });
 
@@ -616,7 +634,7 @@ describe('SMTPClient', () => {
       const result = await client.verify();
 
       expect(result).toBe(true);
-      expect(mockConnection.sendCommand).toHaveBeenCalledWith('NOOP');
+      expect(mockConnection.sendCommand.mock.calls).toContainEqual(['NOOP']);
     });
 
     it('should return false if connection fails', async () => {
@@ -641,7 +659,7 @@ describe('SMTPClient', () => {
       await client.connect();
       await client.close();
 
-      expect(mockConnection.quit).toHaveBeenCalled();
+      expect(mockConnection.quit.mock.calls.length).toBeGreaterThan(0);
     });
 
     it('should handle close when not connected', async () => {
@@ -655,12 +673,12 @@ describe('SMTPClient', () => {
       client.on('error', errorHandler);
 
       await client.connect();
-      
+
       const error = new Error('Connection error');
       const connectionErrorHandler = mockConnection.on.mock.calls.find(
-        call => call[0] === 'error'
+        (call) => call[0] === 'error',
       )?.[1];
-      
+
       connectionErrorHandler?.(error);
 
       expect(errorHandler).toHaveBeenCalledWith(error);
@@ -671,11 +689,11 @@ describe('SMTPClient', () => {
       client.on('close', closeHandler);
 
       await client.connect();
-      
+
       const connectionCloseHandler = mockConnection.on.mock.calls.find(
-        call => call[0] === 'close'
+        (call) => call[0] === 'close',
       )?.[1];
-      
+
       connectionCloseHandler?.();
 
       expect(closeHandler).toHaveBeenCalled();
@@ -683,51 +701,48 @@ describe('SMTPClient', () => {
   });
 
   describe('logging', () => {
-    it('should log debug messages when debug enabled', async () => {
+    it('should log debug messages when debug enabled', () => {
       const logSpy = jest.spyOn(console, 'log').mockImplementation();
-      
+
       // Create a new client with debug enabled and logger set to true
-      const debugClient = new SMTPClient({ 
+      const debugClient = new SMTPClient({
         host: 'smtp.example.com',
         debug: true,
-        logger: true as any
+        logger: true,
       });
-      
-      // Manually trigger the log method to test it
-      (debugClient as any).log('debug', '> MAIL FROM:<test@example.com>');
 
-      expect(logSpy).toHaveBeenCalledWith(
-        '[DEBUG] > MAIL FROM:<test@example.com>'
-      );
+      // Manually trigger the log method to test it
+      const internal = debugClient as unknown as { log: (level: string, message: string) => void };
+      internal.log('debug', '> MAIL FROM:<test@example.com>');
+
+      expect(logSpy).toHaveBeenCalledWith('[DEBUG] > MAIL FROM:<test@example.com>');
 
       logSpy.mockRestore();
     });
 
     it('should log commands when debug enabled', async () => {
       const logSpy = jest.spyOn(console, 'log').mockImplementation();
-      
+
       // Create a new client with debug enabled
-      const debugClient = new SMTPClient({ 
+      const debugClient = new SMTPClient({
         host: 'smtp.example.com',
         debug: true,
-        logger: true as any
+        logger: true,
       });
-      
+
       await debugClient.connect();
-      
+
       // The mock connection should have had command handler attached
       const connectionHandlers = mockConnection.on.mock.calls.filter(
-        call => call[0] === 'command'
+        (call) => call[0] === 'command',
       );
       expect(connectionHandlers.length).toBeGreaterThan(0);
-      
+
       // Simulate a command event
       const commandHandler = connectionHandlers[0]?.[1];
       commandHandler?.('MAIL FROM:<test@example.com>');
-      
-      expect(logSpy).toHaveBeenCalledWith(
-        '[DEBUG] > MAIL FROM:<test@example.com>'
-      );
+
+      expect(logSpy).toHaveBeenCalledWith('[DEBUG] > MAIL FROM:<test@example.com>');
 
       logSpy.mockRestore();
     });
@@ -741,7 +756,7 @@ describe('SMTPClient', () => {
       };
 
       const loggerClient = new SMTPClient({ ...defaultOptions, logger: mockLogger });
-      
+
       await loggerClient.connect();
       await loggerClient.send({
         from: 'test@example.com',

@@ -12,7 +12,7 @@ jobs:
 
     strategy:
       matrix:
-        node-version: [14.x, 16.x, 18.x, 20.x]
+        node-version: [22.x, 24.x, 26.x]
 
     steps:
     - name: Checkout code
@@ -37,9 +37,9 @@ jobs:
       run: npm test -- --coverage
 
     - name: Upload coverage reports
-      uses: codecov/codecov-action@v3
+      uses: codecov/codecov-action@v7.1.1
       with:
-        file: ./coverage/lcov.info
+        files: ./coverage/lcov.info
         flags: unittests
         name: codecov-umbrella
 
@@ -51,10 +51,18 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v4
 
+    - name: Install minimum supported runtime
+      uses: actions/setup-node@v4
+      with:
+        node-version: '14.0.0'
+
+    - name: Record compatibility runtime
+      run: printf 'MAILER_COMPAT_NODE=%s\n' "$(command -v node)" >> "$GITHUB_ENV"
+
     - name: Use Node.js
       uses: actions/setup-node@v4
       with:
-        node-version: '20.x'
+        node-version: '24.x'
         cache: 'npm'
 
     - name: Install dependencies
@@ -79,7 +87,7 @@ jobs:
     - name: Use Node.js
       uses: actions/setup-node@v4
       with:
-        node-version: '20.x'
+        node-version: '24.x'
         registry-url: 'https://registry.npmjs.org'
         cache: 'npm'
 

@@ -27,17 +27,11 @@ describe('index.ts exports', () => {
   });
 
   it('should have all expected exports', () => {
-    const expectedExports = [
-      'Mailer',
-      'MailerError',
-      'ErrorCodes',
-      'SimpleEncoding',
-      'VERSION',
-    ];
+    const expectedExports = ['Mailer', 'MailerError', 'ErrorCodes', 'SimpleEncoding', 'VERSION'];
 
     const actualExports = Object.keys(MailerExports);
-    
-    expectedExports.forEach(exportName => {
+
+    expectedExports.forEach((exportName) => {
       expect(actualExports).toContain(exportName);
     });
   });
@@ -48,16 +42,16 @@ describe('index.ts exports', () => {
       port: 587,
       secure: false,
     });
-    
+
     expect(mailer).toBeInstanceOf(MailerExports.Mailer);
   });
 
   it('should be able to create MailerError instance from export', () => {
     const error = new MailerExports.MailerError(
       'Test error',
-      MailerExports.ErrorCodes.CONNECTION_FAILED
+      MailerExports.ErrorCodes.CONNECTION_FAILED,
     );
-    
+
     expect(error).toBeInstanceOf(MailerExports.MailerError);
     expect(error.message).toBe('Test error');
     expect(error.code).toBe(MailerExports.ErrorCodes.CONNECTION_FAILED);
@@ -66,7 +60,7 @@ describe('index.ts exports', () => {
   it('should be able to use SimpleEncoding from export', () => {
     const encoded = MailerExports.SimpleEncoding.base64Encode('Hello World');
     expect(encoded).toBe('SGVsbG8gV29ybGQ=');
-    
+
     const decoded = MailerExports.SimpleEncoding.base64Decode(encoded);
     expect(decoded).toBe('Hello World');
   });

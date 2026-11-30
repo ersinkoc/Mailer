@@ -14,7 +14,7 @@ describe('SMTPAuth', () => {
       getCapabilities: jest.fn(),
       sendCommand: jest.fn(),
     } as unknown as jest.Mocked<SMTPConnection>;
-    
+
     auth = new SMTPAuth(mockConnection);
   });
 
@@ -23,7 +23,7 @@ describe('SMTPAuth', () => {
       mockConnection.getCapabilities.mockReturnValue({});
 
       await expect(auth.authenticate({ user: 'test', pass: 'password' })).rejects.toThrow(
-        MailerError
+        MailerError,
       );
       await expect(auth.authenticate({ user: 'test', pass: 'password' })).rejects.toMatchObject({
         code: ErrorCodes.AUTH_FAILED,
@@ -41,7 +41,9 @@ describe('SMTPAuth', () => {
 
       const authString = `\x00test\x00password`;
       const expectedBase64 = Buffer.from(authString, 'utf-8').toString('base64');
-      expect(mockConnection.sendCommand).toHaveBeenCalledWith(`AUTH PLAIN ${expectedBase64}`);
+      expect(mockConnection.sendCommand.mock.calls).toContainEqual([
+        `AUTH PLAIN ${expectedBase64}`,
+      ]);
     });
 
     it('should select LOGIN auth when specified', async () => {
@@ -55,30 +57,30 @@ describe('SMTPAuth', () => {
 
       await auth.authenticate({ type: 'login', user: 'test', pass: 'password' });
 
-      expect(mockConnection.sendCommand).toHaveBeenCalledWith('AUTH LOGIN');
-      expect(mockConnection.sendCommand).toHaveBeenCalledWith(
-        Buffer.from('test', 'utf-8').toString('base64')
-      );
-      expect(mockConnection.sendCommand).toHaveBeenCalledWith(
-        Buffer.from('password', 'utf-8').toString('base64')
-      );
+      expect(mockConnection.sendCommand.mock.calls).toContainEqual(['AUTH LOGIN']);
+      expect(mockConnection.sendCommand.mock.calls).toContainEqual([
+        Buffer.from('test', 'utf-8').toString('base64'),
+      ]);
+      expect(mockConnection.sendCommand.mock.calls).toContainEqual([
+        Buffer.from('password', 'utf-8').toString('base64'),
+      ]);
     });
 
     it('should auto-select best available method', async () => {
       mockConnection.getCapabilities.mockReturnValue({
         auth: ['PLAIN', 'LOGIN', 'CRAM-MD5'],
       });
-      
+
       const challenge = '<12345.67890@example.com>';
       const challengeBase64 = Buffer.from(challenge, 'utf-8').toString('base64');
-      
+
       mockConnection.sendCommand
         .mockResolvedValueOnce(`334 ${challengeBase64}`)
         .mockResolvedValueOnce('235 Authentication successful');
 
       await auth.authenticate({ user: 'test', pass: 'password' });
 
-      expect(mockConnection.sendCommand).toHaveBeenCalledWith('AUTH CRAM-MD5');
+      expect(mockConnection.sendCommand.mock.calls).toContainEqual(['AUTH CRAM-MD5']);
     });
 
     it('should throw error if requested auth type not supported', async () => {
@@ -87,10 +89,10 @@ describe('SMTPAuth', () => {
       });
 
       await expect(
-        auth.authenticate({ type: 'login', user: 'test', pass: 'password' })
+        auth.authenticate({ type: 'login', user: 'test', pass: 'password' }),
       ).rejects.toThrow(MailerError);
       await expect(
-        auth.authenticate({ type: 'login', user: 'test', pass: 'password' })
+        auth.authenticate({ type: 'login', user: 'test', pass: 'password' }),
       ).rejects.toMatchObject({
         code: ErrorCodes.AUTH_FAILED,
         message: "Requested auth type 'login' not supported by server",
@@ -112,7 +114,9 @@ describe('SMTPAuth', () => {
 
       const authString = `\x00test@example.com\x00secret`;
       const expectedBase64 = Buffer.from(authString, 'utf-8').toString('base64');
-      expect(mockConnection.sendCommand).toHaveBeenCalledWith(`AUTH PLAIN ${expectedBase64}`);
+      expect(mockConnection.sendCommand.mock.calls).toContainEqual([
+        `AUTH PLAIN ${expectedBase64}`,
+      ]);
     });
 
     it('should throw error if password missing', async () => {
@@ -124,15 +128,16 @@ describe('SMTPAuth', () => {
     });
 
     it('should handle authentication failure', async () => {
-      const smtpError = new MailerError('SMTP Error', ErrorCodes.SMTP_ERROR, 535, '535 Authentication failed');
+      const smtpError = new MailerError(
+        'SMTP Error',
+        ErrorCodes.SMTP_ERROR,
+        535,
+        '535 Authentication failed',
+      );
       mockConnection.sendCommand.mockRejectedValue(smtpError);
 
-      await expect(
-        auth.authenticate({ user: 'test', pass: 'wrong' })
-      ).rejects.toThrow(MailerError);
-      await expect(
-        auth.authenticate({ user: 'test', pass: 'wrong' })
-      ).rejects.toMatchObject({
+      await expect(auth.authenticate({ user: 'test', pass: 'wrong' })).rejects.toThrow(MailerError);
+      await expect(auth.authenticate({ user: 'test', pass: 'wrong' })).rejects.toMatchObject({
         code: ErrorCodes.AUTH_FAILED,
         message: 'Authentication failed',
         solution: 'Check username and password',
@@ -143,9 +148,9 @@ describe('SMTPAuth', () => {
       const genericError = new Error('Network error');
       mockConnection.sendCommand.mockRejectedValue(genericError);
 
-      await expect(
-        auth.authenticate({ user: 'test', pass: 'password' })
-      ).rejects.toThrow(genericError);
+      await expect(auth.authenticate({ user: 'test', pass: 'password' })).rejects.toThrow(
+        genericError,
+      );
     });
   });
 
@@ -164,22 +169,18 @@ describe('SMTPAuth', () => {
 
       await auth.authenticate({ user: 'test@example.com', pass: 'secret' });
 
-      expect(mockConnection.sendCommand).toHaveBeenCalledTimes(3);
-      expect(mockConnection.sendCommand).toHaveBeenNthCalledWith(1, 'AUTH LOGIN');
-      expect(mockConnection.sendCommand).toHaveBeenNthCalledWith(
-        2,
-        Buffer.from('test@example.com', 'utf-8').toString('base64')
-      );
-      expect(mockConnection.sendCommand).toHaveBeenNthCalledWith(
-        3,
-        Buffer.from('secret', 'utf-8').toString('base64')
-      );
+      expect(mockConnection.sendCommand.mock.calls).toHaveLength(3);
+      expect(mockConnection.sendCommand.mock.calls[0]).toEqual(['AUTH LOGIN']);
+      expect(mockConnection.sendCommand.mock.calls[1]).toEqual([
+        Buffer.from('test@example.com', 'utf-8').toString('base64'),
+      ]);
+      expect(mockConnection.sendCommand.mock.calls[2]).toEqual([
+        Buffer.from('secret', 'utf-8').toString('base64'),
+      ]);
     });
 
     it('should throw error if password missing', async () => {
-      await expect(auth.authenticate({ type: 'login', user: 'test' })).rejects.toThrow(
-        MailerError
-      );
+      await expect(auth.authenticate({ type: 'login', user: 'test' })).rejects.toThrow(MailerError);
       await expect(auth.authenticate({ type: 'login', user: 'test' })).rejects.toMatchObject({
         code: ErrorCodes.AUTH_FAILED,
         message: 'Password required for LOGIN authentication',
@@ -187,14 +188,17 @@ describe('SMTPAuth', () => {
     });
 
     it('should handle authentication failure at any step', async () => {
-      const smtpError = new MailerError('SMTP Error', ErrorCodes.SMTP_ERROR, 535, '535 Authentication failed');
+      const smtpError = new MailerError(
+        'SMTP Error',
+        ErrorCodes.SMTP_ERROR,
+        535,
+        '535 Authentication failed',
+      );
       mockConnection.sendCommand
         .mockResolvedValueOnce('334 VXNlcm5hbWU6')
         .mockRejectedValueOnce(smtpError);
 
-      await expect(
-        auth.authenticate({ user: 'test', pass: 'wrong' })
-      ).rejects.toMatchObject({
+      await expect(auth.authenticate({ user: 'test', pass: 'wrong' })).rejects.toMatchObject({
         code: ErrorCodes.AUTH_FAILED,
         message: 'Authentication failed',
       });
@@ -206,9 +210,9 @@ describe('SMTPAuth', () => {
         .mockResolvedValueOnce('334 VXNlcm5hbWU6')
         .mockRejectedValueOnce(genericError);
 
-      await expect(
-        auth.authenticate({ user: 'test', pass: 'password' })
-      ).rejects.toThrow(genericError);
+      await expect(auth.authenticate({ user: 'test', pass: 'password' })).rejects.toThrow(
+        genericError,
+      );
     });
   });
 
@@ -222,28 +226,28 @@ describe('SMTPAuth', () => {
     it('should authenticate successfully', async () => {
       const challenge = '<12345.67890@example.com>';
       const challengeBase64 = Buffer.from(challenge, 'utf-8').toString('base64');
-      
+
       mockConnection.sendCommand
         .mockResolvedValueOnce(`334 ${challengeBase64}`)
         .mockResolvedValueOnce('235 Authentication successful');
 
       await auth.authenticate({ user: 'test@example.com', pass: 'secret' });
 
-      expect(mockConnection.sendCommand).toHaveBeenCalledWith('AUTH CRAM-MD5');
-      
+      expect(mockConnection.sendCommand.mock.calls).toContainEqual(['AUTH CRAM-MD5']);
+
       // Verify HMAC calculation
       const hmac = createHmac('md5', 'secret');
       hmac.update(challenge);
       const expectedDigest = hmac.digest('hex');
       const expectedResponse = `test@example.com ${expectedDigest}`;
       const expectedBase64 = Buffer.from(expectedResponse, 'utf-8').toString('base64');
-      
-      expect(mockConnection.sendCommand).toHaveBeenCalledWith(expectedBase64);
+
+      expect(mockConnection.sendCommand.mock.calls).toContainEqual([expectedBase64]);
     });
 
     it('should throw error if password missing', async () => {
       await expect(auth.authenticate({ type: 'cram-md5', user: 'test' })).rejects.toThrow(
-        MailerError
+        MailerError,
       );
       await expect(auth.authenticate({ type: 'cram-md5', user: 'test' })).rejects.toMatchObject({
         code: ErrorCodes.AUTH_FAILED,
@@ -254,9 +258,7 @@ describe('SMTPAuth', () => {
     it('should handle invalid challenge response', async () => {
       mockConnection.sendCommand.mockResolvedValueOnce('334'); // No challenge
 
-      await expect(
-        auth.authenticate({ user: 'test', pass: 'secret' })
-      ).rejects.toMatchObject({
+      await expect(auth.authenticate({ user: 'test', pass: 'secret' })).rejects.toMatchObject({
         code: ErrorCodes.AUTH_FAILED,
       });
     });
@@ -265,14 +267,14 @@ describe('SMTPAuth', () => {
       const genericError = new Error('Network error');
       const challenge = '<12345.67890@example.com>';
       const challengeBase64 = Buffer.from(challenge, 'utf-8').toString('base64');
-      
+
       mockConnection.sendCommand
         .mockResolvedValueOnce(`334 ${challengeBase64}`)
         .mockRejectedValueOnce(genericError);
 
-      await expect(
-        auth.authenticate({ user: 'test', pass: 'password' })
-      ).rejects.toThrow(genericError);
+      await expect(auth.authenticate({ user: 'test', pass: 'password' })).rejects.toThrow(
+        genericError,
+      );
     });
   });
 
@@ -291,15 +293,14 @@ describe('SMTPAuth', () => {
         accessToken: 'ya29.a0AfH6SMBx...',
       });
 
-      const authString = [
-        'user=test@example.com',
-        'auth=Bearer ya29.a0AfH6SMBx...',
-        '',
-        '',
-      ].join('\x01');
+      const authString = ['user=test@example.com', 'auth=Bearer ya29.a0AfH6SMBx...', '', ''].join(
+        '\x01',
+      );
       const expectedBase64 = Buffer.from(authString, 'utf-8').toString('base64');
-      
-      expect(mockConnection.sendCommand).toHaveBeenCalledWith(`AUTH XOAUTH2 ${expectedBase64}`);
+
+      expect(mockConnection.sendCommand.mock.calls).toContainEqual([
+        `AUTH XOAUTH2 ${expectedBase64}`,
+      ]);
     });
 
     it('should auto-select XOAUTH2 when access token provided', async () => {
@@ -314,14 +315,14 @@ describe('SMTPAuth', () => {
         pass: 'ignored',
       });
 
-      expect(mockConnection.sendCommand).toHaveBeenCalledWith(
-        expect.stringContaining('AUTH XOAUTH2')
-      );
+      expect(mockConnection.sendCommand.mock.calls).toContainEqual([
+        expect.stringContaining('AUTH XOAUTH2'),
+      ]);
     });
 
     it('should throw error if access token missing', async () => {
       await expect(auth.authenticate({ type: 'xoauth2', user: 'test' })).rejects.toThrow(
-        MailerError
+        MailerError,
       );
       await expect(auth.authenticate({ type: 'xoauth2', user: 'test' })).rejects.toMatchObject({
         code: ErrorCodes.AUTH_FAILED,
@@ -340,22 +341,25 @@ describe('SMTPAuth', () => {
         accessToken: 'ya29.a0AfH6SMBx...',
       });
 
-      expect(mockConnection.sendCommand).toHaveBeenCalledTimes(2);
-      expect(mockConnection.sendCommand).toHaveBeenLastCalledWith('');
+      expect(mockConnection.sendCommand.mock.calls).toHaveLength(2);
+      expect(mockConnection.sendCommand.mock.lastCall).toEqual(['']);
     });
 
     it('should handle 334 response with retry failure', async () => {
       const error334 = new MailerError('', ErrorCodes.SMTP_ERROR, 334, '334 eyJzdGF0dXMi...');
-      const retryError = new MailerError('Auth failed', ErrorCodes.SMTP_ERROR, 535, '535 5.7.8 Error');
-      mockConnection.sendCommand
-        .mockRejectedValueOnce(error334)
-        .mockRejectedValueOnce(retryError);
+      const retryError = new MailerError(
+        'Auth failed',
+        ErrorCodes.SMTP_ERROR,
+        535,
+        '535 5.7.8 Error',
+      );
+      mockConnection.sendCommand.mockRejectedValueOnce(error334).mockRejectedValueOnce(retryError);
 
       await expect(
         auth.authenticate({
           user: 'test@example.com',
           accessToken: 'ya29.a0AfH6SMBx...',
-        })
+        }),
       ).rejects.toMatchObject({
         code: ErrorCodes.AUTH_FAILED,
         message: 'OAuth2 authentication failed',
@@ -373,25 +377,30 @@ describe('SMTPAuth', () => {
         auth.authenticate({
           user: 'test@example.com',
           accessToken: 'ya29.a0AfH6SMBx...',
-        })
+        }),
       ).rejects.toThrow(genericError);
     });
 
     it('should handle OAuth2 failure', async () => {
-      const smtpError = new MailerError('SMTP Error', ErrorCodes.SMTP_ERROR, 535, '535 5.7.8 Username and Password not accepted');
+      const smtpError = new MailerError(
+        'SMTP Error',
+        ErrorCodes.SMTP_ERROR,
+        535,
+        '535 5.7.8 Username and Password not accepted',
+      );
       mockConnection.sendCommand.mockRejectedValue(smtpError);
 
       await expect(
         auth.authenticate({
           user: 'test@example.com',
           accessToken: 'invalid-token',
-        })
+        }),
       ).rejects.toThrow(MailerError);
       await expect(
         auth.authenticate({
           user: 'test@example.com',
           accessToken: 'invalid-token',
-        })
+        }),
       ).rejects.toMatchObject({
         code: ErrorCodes.AUTH_FAILED,
         message: 'OAuth2 authentication failed',
@@ -407,7 +416,7 @@ describe('SMTPAuth', () => {
         auth.authenticate({
           user: 'test@example.com',
           accessToken: 'ya29.a0AfH6SMBx...',
-        })
+        }),
       ).rejects.toThrow(genericError);
     });
   });
@@ -419,7 +428,7 @@ describe('SMTPAuth', () => {
       });
 
       await expect(auth.authenticate({ user: 'test', pass: 'password' })).rejects.toThrow(
-        MailerError
+        MailerError,
       );
       await expect(auth.authenticate({ user: 'test', pass: 'password' })).rejects.toMatchObject({
         code: ErrorCodes.AUTH_FAILED,
@@ -435,9 +444,9 @@ describe('SMTPAuth', () => {
 
       await auth.authenticate({ type: 'plain', user: 'test', pass: 'password' });
 
-      expect(mockConnection.sendCommand).toHaveBeenCalledWith(
-        expect.stringContaining('AUTH PLAIN')
-      );
+      expect(mockConnection.sendCommand.mock.calls).toContainEqual([
+        expect.stringContaining('AUTH PLAIN'),
+      ]);
     });
 
     it('should prioritize methods correctly', async () => {
@@ -452,7 +461,7 @@ describe('SMTPAuth', () => {
 
       await auth.authenticate({ user: 'test', pass: 'password' });
 
-      expect(mockConnection.sendCommand).toHaveBeenCalledWith('AUTH LOGIN');
+      expect(mockConnection.sendCommand.mock.calls).toContainEqual(['AUTH LOGIN']);
     });
   });
 
@@ -463,12 +472,13 @@ describe('SMTPAuth', () => {
       });
 
       // Mock the private selectAuthMethod to return an unexpected value
-      const selectAuthMethodSpy = jest.spyOn(auth as any, 'selectAuthMethod');
+      const internal = auth as unknown as { selectAuthMethod: () => string };
+      const selectAuthMethodSpy = jest.spyOn(internal, 'selectAuthMethod');
       selectAuthMethodSpy.mockReturnValue('unknown-auth-type');
 
-      await expect(
-        auth.authenticate({ user: 'test', pass: 'password' })
-      ).rejects.toThrow('Unsupported authentication type: unknown-auth-type');
+      await expect(auth.authenticate({ user: 'test', pass: 'password' })).rejects.toThrow(
+        'Unsupported authentication type: unknown-auth-type',
+      );
 
       selectAuthMethodSpy.mockRestore();
     });

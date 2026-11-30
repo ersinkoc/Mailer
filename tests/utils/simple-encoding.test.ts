@@ -32,9 +32,9 @@ describe('SimpleEncoding', () => {
       const longString = 'A'.repeat(100);
       const encoded = SimpleEncoding.base64EncodeWithLineBreaks(longString);
       const lines = encoded.split('\r\n');
-      
+
       expect(lines.length).toBeGreaterThan(1);
-      lines.slice(0, -1).forEach(line => {
+      lines.slice(0, -1).forEach((line) => {
         expect(line.length).toBe(76);
       });
     });
@@ -43,9 +43,9 @@ describe('SimpleEncoding', () => {
       const longString = 'B'.repeat(60);
       const encoded = SimpleEncoding.base64EncodeWithLineBreaks(longString, 40);
       const lines = encoded.split('\r\n');
-      
+
       expect(lines.length).toBeGreaterThan(1);
-      lines.slice(0, -1).forEach(line => {
+      lines.slice(0, -1).forEach((line) => {
         expect(line.length).toBeLessThanOrEqual(40);
       });
     });
@@ -53,7 +53,7 @@ describe('SimpleEncoding', () => {
     it('should handle short strings without line breaks', () => {
       const shortString = 'Short';
       const encoded = SimpleEncoding.base64EncodeWithLineBreaks(shortString);
-      
+
       expect(encoded).not.toContain('\r\n');
       expect(encoded).toBe('U2hvcnQ=');
     });
@@ -85,10 +85,10 @@ describe('SimpleEncoding', () => {
     it('should add soft line breaks for long lines', () => {
       const longString = 'A'.repeat(80);
       const encoded = SimpleEncoding.quotedPrintableEncode(longString);
-      
+
       expect(encoded).toContain('=\r\n');
       const lines = encoded.split('\r\n');
-      lines.forEach(line => {
+      lines.forEach((line) => {
         if (!line.endsWith('=')) {
           expect(line.length).toBeLessThanOrEqual(76);
         }
@@ -98,7 +98,7 @@ describe('SimpleEncoding', () => {
     it('should handle mixed content with line breaks', () => {
       const text = 'A'.repeat(70) + '\n' + 'B'.repeat(10);
       const encoded = SimpleEncoding.quotedPrintableEncode(text);
-      
+
       expect(encoded).toContain('\r\n');
       expect(encoded).not.toContain('=\r\n'); // No soft breaks needed for this case
     });
@@ -106,14 +106,14 @@ describe('SimpleEncoding', () => {
     it('should handle carriage return characters', () => {
       const text = 'Line 1\rLine 2';
       const encoded = SimpleEncoding.quotedPrintableEncode(text);
-      
+
       expect(encoded).toBe('Line 1=0DLine 2'); // Standalone CR is encoded
     });
 
     it('should encode long strings with special characters', () => {
       const text = 'A'.repeat(73) + '=B';
       const encoded = SimpleEncoding.quotedPrintableEncode(text);
-      
+
       expect(encoded).toContain('=\r\n'); // Should have soft break
       expect(encoded).toContain('=3D'); // = should be encoded
     });
@@ -133,7 +133,9 @@ describe('SimpleEncoding', () => {
 
     it('should handle soft line breaks', () => {
       expect(SimpleEncoding.quotedPrintableDecode('Long=\r\nLine')).toBe('LongLine');
-      expect(SimpleEncoding.quotedPrintableDecode('Test=\r\nsoft=\r\nbreaks')).toBe('Testsoftbreaks');
+      expect(SimpleEncoding.quotedPrintableDecode('Test=\r\nsoft=\r\nbreaks')).toBe(
+        'Testsoftbreaks',
+      );
     });
 
     it('should decode hex values case-insensitively', () => {
@@ -165,7 +167,9 @@ describe('SimpleEncoding', () => {
 
     it('should select quoted-printable for mostly ASCII text', () => {
       expect(SimpleEncoding.selectBestEncoding('Hello Café')).toBe('quoted-printable');
-      expect(SimpleEncoding.selectBestEncoding('Mostly ASCII with few 中文 chars')).toBe('quoted-printable');
+      expect(SimpleEncoding.selectBestEncoding('Mostly ASCII with few 中文 chars')).toBe(
+        'quoted-printable',
+      );
     });
 
     it('should select base64 for mostly non-ASCII text', () => {
@@ -177,7 +181,7 @@ describe('SimpleEncoding', () => {
       // Less than 33% non-ASCII
       const text1 = 'ABC世'; // 1 multi-byte char out of 4 effective chars
       expect(SimpleEncoding.selectBestEncoding(text1)).toBe('quoted-printable');
-      
+
       // More than 33% non-ASCII - 世界 is 2 multi-byte chars
       const text2 = 'A世界';
       expect(SimpleEncoding.selectBestEncoding(text2)).toBe('base64');
@@ -185,14 +189,12 @@ describe('SimpleEncoding', () => {
 
     it('should handle null regex match fallback', () => {
       // Test the || [] fallback on line 106
-      const originalMatch = String.prototype.match;
-      String.prototype.match = jest.fn().mockReturnValue(null);
-      
-      // When match returns null, it should fallback to empty array and select 7bit
-      expect(SimpleEncoding.selectBestEncoding('test text')).toBe('7bit');
-      
-      // Restore original match
-      String.prototype.match = originalMatch;
+      const match = jest.spyOn(String.prototype, 'match').mockReturnValueOnce(null);
+      try {
+        expect(SimpleEncoding.selectBestEncoding('test text')).toBe('7bit');
+      } finally {
+        match.mockRestore();
+      }
     });
 
     it('should handle empty string', () => {
@@ -279,7 +281,7 @@ describe('SimpleEncoding', () => {
       'Mixed\r\nline\nbreaks\r',
     ];
 
-    testStrings.forEach(str => {
+    testStrings.forEach((str) => {
       it(`should round-trip encode/decode: "${str.substring(0, 20)}..."`, () => {
         // Base64 round-trip
         const base64Encoded = SimpleEncoding.base64Encode(str);
@@ -288,7 +290,9 @@ describe('SimpleEncoding', () => {
 
         // Base64 with line breaks round-trip
         const base64WithBreaks = SimpleEncoding.base64EncodeWithLineBreaks(str);
-        const base64WithBreaksDecoded = SimpleEncoding.base64Decode(base64WithBreaks.replace(/\r\n/g, ''));
+        const base64WithBreaksDecoded = SimpleEncoding.base64Decode(
+          base64WithBreaks.replace(/\r\n/g, ''),
+        );
         expect(base64WithBreaksDecoded).toBe(str);
 
         // Quoted-printable round-trip (note: line breaks are normalized)

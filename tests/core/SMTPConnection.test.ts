@@ -1,11 +1,57 @@
 import { Socket } from 'net';
-import { TLSSocket } from 'tls';
+import { connect as connectTls, ConnectionOptions, TLSSocket } from 'tls';
 import { EventEmitter } from 'events';
 import { SMTPConnection, SMTPState } from '../../src/core/SMTPConnection';
 import { MailerError, ErrorCodes } from '../../src/errors/MailerError';
+import { SMTPCapabilities } from '../../src/types';
 
 jest.mock('net');
 jest.mock('tls');
+
+const tlsConnect = connectTls as unknown as jest.Mock<
+  jest.Mocked<Socket>,
+  [options: ConnectionOptions, callback?: () => void]
+>;
+
+type MockWriteCallback = (error?: Error) => void;
+
+function socketFixture(): jest.Mocked<Socket> {
+  const socket = new EventEmitter() as jest.Mocked<Socket>;
+  socket.connect = jest.fn();
+  socket.write = jest
+    .fn()
+    .mockImplementation((_data: unknown, _encoding: unknown, callback?: MockWriteCallback) => {
+      callback?.();
+      return true;
+    });
+  socket.destroy = jest.fn();
+  socket.setTimeout = jest.fn();
+  return socket;
+}
+
+interface TestCommand {
+  command: string;
+  logCommand: string;
+  callback: (error: Error | null, response?: string | null) => void;
+}
+
+interface ConnectionInternals {
+  socket: Pick<Socket, 'write'> | null;
+  state: SMTPState;
+  capabilities: SMTPCapabilities;
+  destroyed: boolean;
+  commandQueue: (TestCommand | undefined)[];
+  currentCommand: TestCommand | null;
+  multilineResponse: boolean;
+  setupSocketHandlers: () => void;
+  processLine: (line: string) => void;
+  processCommandQueue: () => void;
+}
+
+function internals(connection: SMTPConnection): ConnectionInternals {
+  // These tests exercise defensive states that cannot occur through the public API.
+  return connection as unknown as ConnectionInternals;
+}
 
 describe('SMTPConnection', () => {
   let connection: SMTPConnection;
@@ -22,15 +68,8 @@ describe('SMTPConnection', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.clearAllTimers();
-    mockSocket = new EventEmitter() as jest.Mocked<Socket>;
-    mockSocket.connect = jest.fn();
-    mockSocket.write = jest.fn().mockImplementation((_data, _encoding, callback) => {
-      if (callback) callback();
-      return true;
-    });
-    mockSocket.destroy = jest.fn();
-    mockSocket.setTimeout = jest.fn();
-    
+    mockSocket = socketFixture();
+
     (Socket as unknown as jest.Mock).mockImplementation(() => mockSocket);
     connection = new SMTPConnection(defaultOptions);
   });
@@ -44,48 +83,40 @@ describe('SMTPConnection', () => {
   describe('connect', () => {
     it('should establish a non-secure connection', async () => {
       const connectPromise = connection.connect();
-      
+
       mockSocket.emit('connect');
       process.nextTick(() => {
         mockSocket.emit('data', Buffer.from('220 smtp.example.com ESMTP ready\r\n'));
       });
-      
+
       process.nextTick(() => {
         mockSocket.emit('data', Buffer.from('250 smtp.example.com\r\n'));
       });
 
       await connectPromise;
-      
-      expect(mockSocket.connect).toHaveBeenCalledWith(587, 'smtp.example.com');
+
+      expect(mockSocket.connect.mock.calls).toContainEqual([587, 'smtp.example.com']);
       expect(connection.getState()).toBe(SMTPState.READY);
     });
 
     it('should establish a secure connection', async () => {
-      const tlsMockSocket = new EventEmitter() as jest.Mocked<TLSSocket>;
-      tlsMockSocket.write = jest.fn().mockImplementation((_data, _encoding, callback) => {
-        if (callback) callback();
-        return true;
-      });
-      tlsMockSocket.destroy = jest.fn();
-      tlsMockSocket.setTimeout = jest.fn();
-
-      const tlsConnect = require('tls').connect as jest.Mock;
+      const tlsMockSocket = socketFixture();
       tlsConnect.mockReturnValue(tlsMockSocket);
 
       const secureConnection = new SMTPConnection({ ...defaultOptions, secure: true });
       const connectPromise = secureConnection.connect();
-      
+
       tlsMockSocket.emit('connect');
       process.nextTick(() => {
         tlsMockSocket.emit('data', Buffer.from('220 smtp.example.com ESMTP ready\r\n'));
       });
-      
+
       process.nextTick(() => {
         tlsMockSocket.emit('data', Buffer.from('250 smtp.example.com\r\n'));
       });
 
       await connectPromise;
-      
+
       expect(tlsConnect).toHaveBeenCalledWith({
         host: 'smtp.example.com',
         port: 587,
@@ -97,30 +128,30 @@ describe('SMTPConnection', () => {
 
     it('should handle connection timeout', async () => {
       jest.useFakeTimers();
-      
+
       const connectPromise = connection.connect();
       jest.advanceTimersByTime(10001);
-      
+
       await expect(connectPromise).rejects.toThrow(MailerError);
       await expect(connectPromise).rejects.toMatchObject({
         code: ErrorCodes.CONNECTION_TIMEOUT,
       });
-      
+
       jest.useRealTimers();
     });
 
     it('should handle connection error', async () => {
       // Add error handler to prevent unhandled error
       connection.on('error', () => {});
-      
+
       const connectPromise = connection.connect();
       const error = new Error('Connection refused');
-      
+
       // Emit error before connect to trigger connection failure
       process.nextTick(() => {
         mockSocket.emit('error', error);
       });
-      
+
       await expect(connectPromise).rejects.toThrow(MailerError);
       await expect(connectPromise).rejects.toMatchObject({
         code: ErrorCodes.CONNECTION_FAILED,
@@ -145,27 +176,30 @@ describe('SMTPConnection', () => {
   describe('EHLO/HELO handling', () => {
     it('should parse EHLO response with capabilities', async () => {
       const connectPromise = connection.connect();
-      
+
       mockSocket.emit('connect');
       process.nextTick(() => {
         mockSocket.emit('data', Buffer.from('220 smtp.example.com ESMTP ready\r\n'));
       });
-      
+
       process.nextTick(() => {
-        mockSocket.emit('data', Buffer.from(
-          '250-smtp.example.com\r\n' +
-          '250-AUTH LOGIN PLAIN\r\n' +
-          '250-SIZE 10485760\r\n' +
-          '250-STARTTLS\r\n' +
-          '250-8BITMIME\r\n' +
-          '250-PIPELINING\r\n' +
-          '250-ENHANCEDSTATUSCODES\r\n' +
-          '250 SMTPUTF8\r\n'
-        ));
+        mockSocket.emit(
+          'data',
+          Buffer.from(
+            '250-smtp.example.com\r\n' +
+              '250-AUTH LOGIN PLAIN\r\n' +
+              '250-SIZE 10485760\r\n' +
+              '250-STARTTLS\r\n' +
+              '250-8BITMIME\r\n' +
+              '250-PIPELINING\r\n' +
+              '250-ENHANCEDSTATUSCODES\r\n' +
+              '250 SMTPUTF8\r\n',
+          ),
+        );
       });
 
       await connectPromise;
-      
+
       const capabilities = connection.getCapabilities();
       expect(capabilities.auth).toEqual(['LOGIN', 'PLAIN']);
       expect(capabilities.size).toBe(10485760);
@@ -178,27 +212,27 @@ describe('SMTPConnection', () => {
 
     it('should fall back to HELO if EHLO fails', async () => {
       const connectPromise = connection.connect();
-      
+
       mockSocket.emit('connect');
-      
+
       // Step 1: Server greeting
-      await new Promise(resolve => {
+      await new Promise((resolve) => {
         process.nextTick(() => {
           mockSocket.emit('data', Buffer.from('220 smtp.example.com ESMTP ready\r\n'));
           resolve(undefined);
         });
       });
-      
+
       // Step 2: EHLO fails
-      await new Promise(resolve => {
+      await new Promise((resolve) => {
         process.nextTick(() => {
           mockSocket.emit('data', Buffer.from('502 Command not implemented\r\n'));
           resolve(undefined);
         });
       });
-      
+
       // Step 3: HELO succeeds
-      await new Promise(resolve => {
+      await new Promise((resolve) => {
         process.nextTick(() => {
           mockSocket.emit('data', Buffer.from('250 smtp.example.com\r\n'));
           resolve(undefined);
@@ -206,17 +240,17 @@ describe('SMTPConnection', () => {
       });
 
       await connectPromise;
-      
-      expect(mockSocket.write).toHaveBeenCalledWith(
+
+      expect(mockSocket.write.mock.calls).toContainEqual([
         expect.stringContaining('EHLO'),
         'utf-8',
-        expect.any(Function)
-      );
-      expect(mockSocket.write).toHaveBeenCalledWith(
+        expect.any(Function),
+      ]);
+      expect(mockSocket.write.mock.calls).toContainEqual([
         expect.stringContaining('HELO'),
         'utf-8',
-        expect.any(Function)
-      );
+        expect.any(Function),
+      ]);
       expect(connection.getState()).toBe(SMTPState.READY);
     });
   });
@@ -236,14 +270,18 @@ describe('SMTPConnection', () => {
 
     it('should send command and receive response', async () => {
       const commandPromise = connection.sendCommand('NOOP');
-      
+
       process.nextTick(() => {
         mockSocket.emit('data', Buffer.from('250 OK\r\n'));
       });
-      
+
       const response = await commandPromise;
       expect(response).toBe('250 OK');
-      expect(mockSocket.write).toHaveBeenCalledWith('NOOP\r\n', 'utf-8', expect.any(Function));
+      expect(mockSocket.write.mock.calls).toContainEqual([
+        'NOOP\r\n',
+        'utf-8',
+        expect.any(Function),
+      ]);
     });
 
     it('sends the complete DATA frame before waiting for its reply', async () => {
@@ -253,7 +291,11 @@ describe('SMTPConnection', () => {
 
       const response = connection.sendMessageData('Subject: Test\r\n\r\n.First line\nSecond line');
       expect(mockSocket.write.mock.calls).toEqual([
-        ['Subject: Test\r\n\r\n..First line\r\nSecond line\r\n.\r\n', 'utf-8', expect.any(Function)],
+        [
+          'Subject: Test\r\n\r\n..First line\r\nSecond line\r\n.\r\n',
+          'utf-8',
+          expect.any(Function),
+        ],
       ]);
       expect(logged.mock.calls).toEqual([['DATA (message body omitted)']]);
 
@@ -263,26 +305,27 @@ describe('SMTPConnection', () => {
 
     it('should handle multiline responses', async () => {
       const commandPromise = connection.sendCommand('HELP');
-      
+
       process.nextTick(() => {
-        mockSocket.emit('data', Buffer.from(
-          '214-This is help text\r\n' +
-          '214-Line 2 of help\r\n' +
-          '214 End of help\r\n'
-        ));
+        mockSocket.emit(
+          'data',
+          Buffer.from(
+            '214-This is help text\r\n' + '214-Line 2 of help\r\n' + '214 End of help\r\n',
+          ),
+        );
       });
-      
+
       const response = await commandPromise;
       expect(response).toBe('214 This is help text\nLine 2 of help\nEnd of help');
     });
 
     it('should handle SMTP errors', async () => {
       const commandPromise = connection.sendCommand('INVALID');
-      
+
       process.nextTick(() => {
         mockSocket.emit('data', Buffer.from('500 Syntax error\r\n'));
       });
-      
+
       await expect(commandPromise).rejects.toThrow(MailerError);
       await expect(commandPromise).rejects.toMatchObject({
         code: ErrorCodes.SMTP_ERROR,
@@ -293,27 +336,27 @@ describe('SMTPConnection', () => {
     it('should queue multiple commands', async () => {
       const command1Promise = connection.sendCommand('NOOP');
       const command2Promise = connection.sendCommand('VRFY test@example.com');
-      
+
       process.nextTick(() => {
         mockSocket.emit('data', Buffer.from('250 OK\r\n'));
       });
-      
+
       process.nextTick(() => {
         mockSocket.emit('data', Buffer.from('250 test@example.com\r\n'));
       });
-      
+
       const [response1, response2] = await Promise.all([command1Promise, command2Promise]);
       expect(response1).toBe('250 OK');
       expect(response2).toBe('250 test@example.com');
     });
 
-    it('should mask AUTH commands in logs', (done) => {
-      connection.on('command', (command) => {
-        expect(command).toBe('AUTH ***');
-        done();
-      });
-      
-      connection.sendCommand('AUTH LOGIN dXNlcm5hbWU=');
+    it('should mask AUTH commands in logs', async () => {
+      const log = jest.fn();
+      connection.on('command', log);
+      const response = connection.sendCommand('AUTH LOGIN dXNlcm5hbWU=');
+      mockSocket.emit('data', Buffer.from('235 Authentication successful\r\n'));
+      await expect(response).resolves.toBe('235 Authentication successful');
+      expect(log.mock.calls).toEqual([['AUTH ***']]);
     });
   });
 
@@ -321,80 +364,70 @@ describe('SMTPConnection', () => {
     beforeEach(async () => {
       const connectPromise = connection.connect();
       mockSocket.emit('connect');
-      
-      await new Promise(resolve => {
+
+      await new Promise((resolve) => {
         process.nextTick(() => {
           mockSocket.emit('data', Buffer.from('220 smtp.example.com ESMTP ready\r\n'));
           resolve(undefined);
         });
       });
-      
-      await new Promise(resolve => {
+
+      await new Promise((resolve) => {
         process.nextTick(() => {
-          mockSocket.emit('data', Buffer.from(
-            '250-smtp.example.com\r\n' +
-            '250-STARTTLS\r\n' +
-            '250 OK\r\n'
-          ));
+          mockSocket.emit(
+            'data',
+            Buffer.from('250-smtp.example.com\r\n' + '250-STARTTLS\r\n' + '250 OK\r\n'),
+          );
           resolve(undefined);
         });
       });
-      
+
       await connectPromise;
     });
 
     it('should upgrade connection to TLS', async () => {
-      const tlsMockSocket = new EventEmitter() as jest.Mocked<TLSSocket>;
-      tlsMockSocket.write = jest.fn().mockImplementation((_data, _encoding, callback) => {
-        if (callback) callback();
-        return true;
-      });
-      tlsMockSocket.destroy = jest.fn();
-      tlsMockSocket.setTimeout = jest.fn();
-
-      const tlsConnect = require('tls').connect as jest.Mock;
+      const tlsMockSocket = socketFixture();
       tlsConnect.mockImplementation((_options, callback) => {
-        const socket = tlsMockSocket;
         process.nextTick(() => {
-          callback();
+          callback?.();
         });
-        return socket;
+        return tlsMockSocket;
       });
 
       const upgradePromise = connection.upgradeToTLS();
-      
+
       // STARTTLS response
-      await new Promise(resolve => {
+      await new Promise((resolve) => {
         process.nextTick(() => {
           mockSocket.emit('data', Buffer.from('220 Ready to start TLS\r\n'));
           resolve(undefined);
         });
       });
-      
+
       // EHLO response after TLS upgrade
-      await new Promise(resolve => {
+      await new Promise((resolve) => {
         process.nextTick(() => {
           tlsMockSocket.emit('data', Buffer.from('250 smtp.example.com\r\n'));
           resolve(undefined);
         });
       });
-      
+
       await upgradePromise;
-      
+
       expect(tlsConnect).toHaveBeenCalledWith(
         expect.objectContaining({
           socket: mockSocket,
           servername: 'smtp.example.com',
           rejectUnauthorized: true,
         }),
-        expect.any(Function)
+        expect.any(Function),
       );
     }, 10000);
 
     it('should throw error if STARTTLS not supported', async () => {
       const noTlsConnection = new SMTPConnection(defaultOptions);
       const connectPromise = noTlsConnection.connect();
-      
+
       mockSocket.emit('connect');
       process.nextTick(() => {
         mockSocket.emit('data', Buffer.from('220 smtp.example.com ESMTP ready\r\n'));
@@ -402,9 +435,9 @@ describe('SMTPConnection', () => {
       process.nextTick(() => {
         mockSocket.emit('data', Buffer.from('250 smtp.example.com\r\n'));
       });
-      
+
       await connectPromise;
-      
+
       await expect(noTlsConnection.upgradeToTLS()).rejects.toThrow(MailerError);
       await expect(noTlsConnection.upgradeToTLS()).rejects.toMatchObject({
         code: ErrorCodes.TLS_FAILED,
@@ -425,15 +458,19 @@ describe('SMTPConnection', () => {
       await connectPromise;
 
       const quitPromise = connection.quit();
-      
+
       process.nextTick(() => {
         mockSocket.emit('data', Buffer.from('221 Bye\r\n'));
       });
-      
+
       await quitPromise;
-      
-      expect(mockSocket.write).toHaveBeenCalledWith('QUIT\r\n', 'utf-8', expect.any(Function));
-      expect(mockSocket.destroy).toHaveBeenCalled();
+
+      expect(mockSocket.write.mock.calls).toContainEqual([
+        'QUIT\r\n',
+        'utf-8',
+        expect.any(Function),
+      ]);
+      expect(mockSocket.destroy.mock.calls.length).toBeGreaterThan(0);
     });
 
     it('should handle quit when already closed', async () => {
@@ -445,7 +482,7 @@ describe('SMTPConnection', () => {
     it('should handle socket errors', async () => {
       const errorHandler = jest.fn();
       connection.on('error', errorHandler);
-      
+
       const connectPromise = connection.connect();
       mockSocket.emit('connect');
       process.nextTick(() => {
@@ -455,18 +492,18 @@ describe('SMTPConnection', () => {
         mockSocket.emit('data', Buffer.from('250 smtp.example.com\r\n'));
       });
       await connectPromise;
-      
+
       const error = new Error('Socket error');
       mockSocket.emit('error', error);
-      
+
       expect(errorHandler).toHaveBeenCalledWith(error);
-      expect(mockSocket.destroy).toHaveBeenCalled();
+      expect(mockSocket.destroy.mock.calls.length).toBeGreaterThan(0);
     });
 
     it('should handle socket timeout', async () => {
       const errorHandler = jest.fn();
       connection.on('error', errorHandler);
-      
+
       const connectPromise = connection.connect();
       mockSocket.emit('connect');
       process.nextTick(() => {
@@ -476,27 +513,22 @@ describe('SMTPConnection', () => {
         mockSocket.emit('data', Buffer.from('250 smtp.example.com\r\n'));
       });
       await connectPromise;
-      
+
       mockSocket.emit('timeout');
-      
+
       expect(errorHandler).toHaveBeenCalledWith(
         expect.objectContaining({
           code: ErrorCodes.CONNECTION_TIMEOUT,
-        })
+        }),
       );
-      expect(mockSocket.destroy).toHaveBeenCalled();
+      expect(mockSocket.destroy.mock.calls.length).toBeGreaterThan(0);
     });
 
-    it('should handle socket close', (done) => {
-      connection.on('close', () => {
-        expect(connection.getState()).toBe(SMTPState.CLOSED);
-        done();
-      });
-      
-      connection.connect().then(() => {
-        mockSocket.emit('close');
-      });
-      
+    it('should handle socket close', async () => {
+      const close = jest.fn();
+      connection.on('close', close);
+      const connected = connection.connect();
+
       mockSocket.emit('connect');
       process.nextTick(() => {
         mockSocket.emit('data', Buffer.from('220 smtp.example.com ESMTP ready\r\n'));
@@ -504,26 +536,30 @@ describe('SMTPConnection', () => {
       process.nextTick(() => {
         mockSocket.emit('data', Buffer.from('250 smtp.example.com\r\n'));
       });
+      await connected;
+      mockSocket.emit('close');
+      expect(connection.getState()).toBe(SMTPState.CLOSED);
+      expect(close).toHaveBeenCalledTimes(1);
     });
   });
 
   describe('state management', () => {
     it('should track connection state correctly', async () => {
       expect(connection.getState()).toBe(SMTPState.CLOSED);
-      
+
       const connectPromise = connection.connect();
       expect(connection.getState()).toBe(SMTPState.CONNECTING);
-      
+
       mockSocket.emit('connect');
       process.nextTick(() => {
         expect(connection.getState()).toBe(SMTPState.CONNECTED);
         mockSocket.emit('data', Buffer.from('220 smtp.example.com ESMTP ready\r\n'));
       });
-      
+
       process.nextTick(() => {
         mockSocket.emit('data', Buffer.from('250 smtp.example.com\r\n'));
       });
-      
+
       await connectPromise;
       expect(connection.getState()).toBe(SMTPState.READY);
     });
@@ -540,35 +576,14 @@ describe('SMTPConnection', () => {
         mockSocket.emit('data', Buffer.from('250 smtp.example.com\r\n'));
       });
       await connectPromise;
-      
+
       expect(connection.isSecure()).toBe(false);
     });
 
-    it('should return true for TLS connection', async () => {
-      // Use a much simpler approach - just check that TLSSocket is being used
-      const tlsMockSocket = Object.create(TLSSocket.prototype);
-      tlsMockSocket.write = jest.fn().mockReturnValue(true);
-      tlsMockSocket.destroy = jest.fn();
-      tlsMockSocket.setTimeout = jest.fn();
-      tlsMockSocket.on = jest.fn();
-      tlsMockSocket.once = jest.fn();
-      tlsMockSocket.emit = jest.fn();
-      tlsMockSocket.removeAllListeners = jest.fn();
-
-      const tlsConnect = require('tls').connect as jest.Mock;
-      tlsConnect.mockReturnValue(tlsMockSocket);
-
+    it('should return true for TLS connection', () => {
       const secureConnection = new SMTPConnection({ ...defaultOptions, secure: true });
-      
-      // Instead of going through the full connection process, just check the socket type
-      try {
-        secureConnection.connect();
-      } catch (e) {
-        // Connection will fail but that's OK for this test
-      }
-      
-      // The isSecure method checks if socket is instance of TLSSocket
-      expect(tlsConnect).toHaveBeenCalled();
+      internals(secureConnection).socket = new TLSSocket(new Socket());
+      expect(secureConnection.isSecure()).toBe(true);
     });
   });
 
@@ -586,7 +601,7 @@ describe('SMTPConnection', () => {
       await connectPromise;
 
       // Destroy the connection
-      (connection as any).destroyed = true;
+      internals(connection).destroyed = true;
 
       await expect(connection.sendCommand('NOOP')).rejects.toThrow('Connection destroyed');
     });
@@ -604,11 +619,12 @@ describe('SMTPConnection', () => {
       await connectPromise;
 
       // Override processCommandQueue to call callback with null response
-      (connection as any).processCommandQueue = function() {
-        const { callback } = this.commandQueue.shift();
-        this.currentCommand = null;
-        // Call callback with no error but null/undefined response
-        callback(null, null);
+      const state = internals(connection);
+      state.processCommandQueue = (): void => {
+        const command = state.commandQueue.shift();
+        if (!command) throw new Error('Expected one queued command');
+        state.currentCommand = null;
+        command.callback(null, null);
       };
 
       const result = await connection.sendCommand('TEST');
@@ -628,7 +644,7 @@ describe('SMTPConnection', () => {
       await connectPromise;
 
       // Set socket to null
-      (connection as any).socket = null;
+      internals(connection).socket = null;
 
       await expect(connection.sendCommand('NOOP')).rejects.toThrow('Connection destroyed');
     });
@@ -647,10 +663,12 @@ describe('SMTPConnection', () => {
 
       // Mock write to call callback with error
       const writeError = new Error('Write failed');
-      mockSocket.write = jest.fn().mockImplementation((_data, _encoding, callback) => {
-        if (callback) callback(writeError);
-        return false;
-      });
+      mockSocket.write = jest
+        .fn()
+        .mockImplementation((_data: unknown, _encoding: unknown, callback?: MockWriteCallback) => {
+          callback?.(writeError);
+          return false;
+        });
 
       await expect(connection.sendCommand('NOOP')).rejects.toThrow('Write failed');
     });
@@ -660,41 +678,41 @@ describe('SMTPConnection', () => {
     it('should reject if socket is null during TLS upgrade', async () => {
       // Create a connection that will have STARTTLS capability
       const starttlsConnection = new SMTPConnection(defaultOptions);
-      
+
       // Mock the internal state to simulate STARTTLS being available
-      (starttlsConnection as any).capabilities = { starttls: true };
-      (starttlsConnection as any).state = SMTPState.READY;
-      
+      internals(starttlsConnection).capabilities = { starttls: true };
+      internals(starttlsConnection).state = SMTPState.READY;
+
       // Mock sendCommand to succeed then set socket to null
       starttlsConnection.sendCommand = jest.fn().mockResolvedValue('220 Ready to start TLS');
-      
+
       // Set socket to null to trigger the error
-      (starttlsConnection as any).socket = null;
-      
+      internals(starttlsConnection).socket = null;
+
       await expect(starttlsConnection.upgradeToTLS()).rejects.toThrow('No socket available');
     });
 
     it('should handle TLS socket errors during upgrade', async () => {
       // Create a connection with proper setup
       const tlsConnection = new SMTPConnection(defaultOptions);
-      
+
       // Set up internal state
-      (tlsConnection as any).capabilities = { starttls: true };
-      (tlsConnection as any).state = SMTPState.READY;
-      (tlsConnection as any).socket = mockSocket;
-      
+      const state = internals(tlsConnection);
+      state.capabilities = { starttls: true };
+      state.state = SMTPState.READY;
+      state.socket = mockSocket;
+
       // Mock sendCommand to succeed
       tlsConnection.sendCommand = jest.fn().mockResolvedValue('220 Ready to start TLS');
-      
+
       // Create a mock TLS socket that will emit an error
-      const mockTlsSocket = new EventEmitter() as jest.Mocked<TLSSocket>;
+      const mockTlsSocket = socketFixture();
       mockTlsSocket.write = jest.fn().mockReturnValue(true);
       mockTlsSocket.destroy = jest.fn();
       mockTlsSocket.setTimeout = jest.fn();
       mockTlsSocket.removeAllListeners = jest.fn();
-      
-      const tlsConnect = require('tls').connect as jest.Mock;
-      tlsConnect.mockImplementation((_options: any, _callback: Function) => {
+
+      tlsConnect.mockImplementation(() => {
         // Call the callback to simulate connection
         setImmediate(() => {
           // Emit error before the secure event
@@ -702,8 +720,10 @@ describe('SMTPConnection', () => {
         });
         return mockTlsSocket;
       });
-      
-      await expect(tlsConnection.upgradeToTLS()).rejects.toThrow('TLS upgrade failed: Certificate verification failed');
+
+      await expect(tlsConnection.upgradeToTLS()).rejects.toThrow(
+        'TLS upgrade failed: Certificate verification failed',
+      );
     });
   });
 
@@ -717,71 +737,39 @@ describe('SMTPConnection', () => {
       socketTimeout: 300000,
     };
 
-    it('should handle setupSocketHandlers with null socket', async () => {
-      const connection = new SMTPConnection(testOptions);
-      
-      // Call setupSocketHandlers with null socket (line 106)
-      (connection as any).socket = null;
-      (connection as any).setupSocketHandlers();
-      
-      // Should return early without error
-      expect(() => (connection as any).setupSocketHandlers()).not.toThrow();
+    it('should handle setupSocketHandlers with null socket', () => {
+      const state = internals(new SMTPConnection(testOptions));
+      expect(() => state.setupSocketHandlers()).not.toThrow();
     });
 
-    it('should handle processLine with invalid format', async () => {
-      const connection = new SMTPConnection(testOptions);
-      
-      // Set up connection internals
-      (connection as any).multilineResponse = false;
-      (connection as any).currentCommand = {
-        callback: jest.fn(),
-      };
-      
-      // Call processLine with invalid format (line 154)
-      (connection as any).processLine('Invalid line without code');
-      
-      // Should return early without processing
-      expect((connection as any).currentCommand.callback).not.toHaveBeenCalled();
+    it('should handle processLine with invalid format', () => {
+      const state = internals(new SMTPConnection(testOptions));
+      const callback = jest.fn();
+      state.currentCommand = { command: 'NOOP', logCommand: 'NOOP', callback };
+      state.processLine('Invalid line without code');
+      expect(callback).not.toHaveBeenCalled();
     });
 
-    it('should handle processCommandQueue with null currentCommand after shift', async () => {
-      const connection = new SMTPConnection(testOptions);
-      
-      // Mock socket
+    it('should handle processCommandQueue with null currentCommand after shift', () => {
+      const state = internals(new SMTPConnection(testOptions));
       const mockSocket = {
         write: jest.fn(),
       };
-      (connection as any).socket = mockSocket;
-      
-      // Set up command queue with undefined that will become null after shift
-      (connection as any).commandQueue = [undefined];
-      (connection as any).currentCommand = null;
-      
-      // Call processCommandQueue (should hit line 261)
-      (connection as any).processCommandQueue();
-      
-      // Should return early without writing
-      expect(mockSocket.write).not.toHaveBeenCalled();
+      state.socket = mockSocket;
+      state.commandQueue = [undefined];
+      state.processCommandQueue();
+      expect(mockSocket.write.mock.calls).toHaveLength(0);
     });
 
-    it('should handle processCommandQueue when socket is null but has empty queue after shift', async () => {
-      const connection = new SMTPConnection(testOptions);
-      
-      // Mock socket initially
+    it('should handle processCommandQueue with an empty queue', () => {
+      const state = internals(new SMTPConnection(testOptions));
       const mockSocket = {
         write: jest.fn(),
       };
-      (connection as any).socket = mockSocket;
-      
-      // Set up command queue that will have nothing after shift
-      (connection as any).commandQueue = [];
-      (connection as any).currentCommand = null;
-      
-      // Call processCommandQueue - should return early because queue is empty
-      (connection as any).processCommandQueue();
-      
-      expect((connection as any).currentCommand).toBeNull();
-      expect(mockSocket.write).not.toHaveBeenCalled();
+      state.socket = mockSocket;
+      state.processCommandQueue();
+      expect(state.currentCommand).toBeNull();
+      expect(mockSocket.write.mock.calls).toHaveLength(0);
     });
   });
 });

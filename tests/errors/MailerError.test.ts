@@ -7,7 +7,7 @@ describe('MailerError', () => {
       ErrorCodes.CONNECTION_FAILED,
       500,
       '500 Internal Server Error',
-      'Check your connection settings'
+      'Check your connection settings',
     );
 
     expect(error.message).toBe('Test error message');
@@ -36,7 +36,7 @@ describe('MailerError', () => {
       ErrorCodes.SMTP_ERROR,
       550,
       '550 Mailbox not found',
-      'Verify the recipient email address'
+      'Verify the recipient email address',
     );
 
     const json = error.toJSON();
@@ -49,7 +49,7 @@ describe('MailerError', () => {
       response: '550 Mailbox not found',
       solution: 'Verify the recipient email address',
       documentation: 'https://github.com/ersinkoc/mailer/docs/errors/ESMTP',
-      stack: expect.any(String),
+      stack: expect.any(String) as unknown,
     });
   });
 

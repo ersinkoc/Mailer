@@ -1,7 +1,7 @@
 import { Mailer } from '../src/Mailer';
 import { SMTPClient } from '../src/core/SMTPClient';
 import { MailerError, ErrorCodes } from '../src/errors/MailerError';
-import { Message, Plugin } from '../src/types';
+import { MailerOptions, Message, Plugin } from '../src/types';
 
 jest.mock('../src/core/SMTPClient');
 
@@ -27,7 +27,7 @@ describe('Mailer', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    
+
     mockClient = {
       send: jest.fn(),
       verify: jest.fn(),
@@ -36,7 +36,7 @@ describe('Mailer', () => {
     } as unknown as jest.Mocked<SMTPClient>;
 
     (SMTPClient as unknown as jest.Mock).mockImplementation(() => mockClient);
-    
+
     mailer = new Mailer(validOptions);
   });
 
@@ -55,8 +55,7 @@ describe('Mailer', () => {
     });
 
     it('should throw error for missing host', () => {
-      const invalidOptions = { ...validOptions };
-      delete (invalidOptions as any).host;
+      const invalidOptions = { auth: validOptions.auth } as MailerOptions;
 
       expect(() => new Mailer(invalidOptions)).toThrow(MailerError);
       expect(() => new Mailer(invalidOptions)).toThrow('Host is required');
@@ -75,8 +74,8 @@ describe('Mailer', () => {
         auth: { pass: 'password' },
       };
 
-      expect(() => new Mailer(invalidOptions as any)).toThrow(MailerError);
-      expect(() => new Mailer(invalidOptions as any)).toThrow('Username is required');
+      expect(() => new Mailer(invalidOptions as MailerOptions)).toThrow(MailerError);
+      expect(() => new Mailer(invalidOptions as MailerOptions)).toThrow('Username is required');
     });
 
     it('should throw error for missing password in non-OAuth2 auth', () => {
@@ -85,8 +84,8 @@ describe('Mailer', () => {
         auth: { user: 'test@example.com' },
       };
 
-      expect(() => new Mailer(invalidOptions as any)).toThrow(MailerError);
-      expect(() => new Mailer(invalidOptions as any)).toThrow('Password is required');
+      expect(() => new Mailer(invalidOptions)).toThrow(MailerError);
+      expect(() => new Mailer(invalidOptions)).toThrow('Password is required');
     });
 
     it('should throw error for missing access token in OAuth2', () => {
@@ -98,8 +97,8 @@ describe('Mailer', () => {
         },
       };
 
-      expect(() => new Mailer(invalidOptions as any)).toThrow(MailerError);
-      expect(() => new Mailer(invalidOptions as any)).toThrow('Access token is required');
+      expect(() => new Mailer(invalidOptions)).toThrow(MailerError);
+      expect(() => new Mailer(invalidOptions)).toThrow('Access token is required');
     });
 
     it('should accept OAuth2 with accessToken when type is undefined (BUG-004)', () => {
@@ -162,14 +161,15 @@ describe('Mailer', () => {
 
     it('should send valid message', async () => {
       const result = await mailer.send(validMessage);
-      
-      expect(mockClient.send).toHaveBeenCalledWith(validMessage);
+
+      expect(mockClient.send.mock.calls).toContainEqual([validMessage]);
       expect(result).toEqual(mockSendResult);
     });
 
     it('should validate required fields', async () => {
-      const invalidMessage = { ...validMessage };
-      delete (invalidMessage as any).from;
+      const incomplete: Partial<Message> = { ...validMessage };
+      delete incomplete.from;
+      const invalidMessage = incomplete as Message;
 
       await expect(mailer.send(invalidMessage)).rejects.toThrow(MailerError);
       await expect(mailer.send(invalidMessage)).rejects.toMatchObject({
@@ -180,7 +180,7 @@ describe('Mailer', () => {
 
     it('should require at least one recipient', async () => {
       const invalidMessage = { ...validMessage };
-      delete (invalidMessage as any).to;
+      delete invalidMessage.to;
 
       await expect(mailer.send(invalidMessage)).rejects.toThrow(MailerError);
       await expect(mailer.send(invalidMessage)).rejects.toMatchObject({
@@ -192,7 +192,7 @@ describe('Mailer', () => {
     it('should reject empty recipient arrays (BUG-005)', async () => {
       const invalidMessage = {
         ...validMessage,
-        to: [] as any,
+        to: [],
       };
 
       await expect(mailer.send(invalidMessage)).rejects.toThrow(MailerError);
@@ -205,9 +205,9 @@ describe('Mailer', () => {
     it('should reject all empty recipient arrays (BUG-005)', async () => {
       const invalidMessage = {
         ...validMessage,
-        to: [] as any,
-        cc: [] as any,
-        bcc: [] as any,
+        to: [],
+        cc: [],
+        bcc: [],
       };
 
       await expect(mailer.send(invalidMessage)).rejects.toThrow(MailerError);
@@ -220,7 +220,7 @@ describe('Mailer', () => {
     it('should accept message with at least one non-empty recipient array', async () => {
       const validMessageWithCc = {
         ...validMessage,
-        to: [] as any,
+        to: [],
         cc: ['cc@example.com'],
       };
 
@@ -236,8 +236,9 @@ describe('Mailer', () => {
     });
 
     it('should require subject', async () => {
-      const invalidMessage = { ...validMessage };
-      delete (invalidMessage as any).subject;
+      const incomplete: Partial<Message> = { ...validMessage };
+      delete incomplete.subject;
+      const invalidMessage = incomplete as Message;
 
       await expect(mailer.send(invalidMessage)).rejects.toThrow(MailerError);
       await expect(mailer.send(invalidMessage)).rejects.toMatchObject({
@@ -247,7 +248,7 @@ describe('Mailer', () => {
 
     it('should require message body', async () => {
       const invalidMessage = { ...validMessage };
-      delete (invalidMessage as any).text;
+      delete invalidMessage.text;
 
       await expect(mailer.send(invalidMessage)).rejects.toThrow(MailerError);
       await expect(mailer.send(invalidMessage)).rejects.toMatchObject({
@@ -274,7 +275,7 @@ describe('Mailer', () => {
       await expect(mailer.send(invalidMessage)).rejects.toThrow(MailerError);
       await expect(mailer.send(invalidMessage)).rejects.toMatchObject({
         code: ErrorCodes.INVALID_RECIPIENT,
-        message: expect.stringContaining('Invalid email address'),
+        message: expect.stringContaining('Invalid email address') as unknown,
       });
     });
 
@@ -370,7 +371,7 @@ describe('Mailer', () => {
     it('should emit error events', async () => {
       const errorSpy = jest.fn();
       const error = new Error('Send failed');
-      
+
       mailer.on('error', errorSpy);
       mockClient.send.mockRejectedValue(error);
 
@@ -386,7 +387,7 @@ describe('Mailer', () => {
       const result = await mailer.verify();
 
       expect(result).toBe(true);
-      expect(mockClient.verify).toHaveBeenCalled();
+      expect(mockClient.verify.mock.calls.length).toBeGreaterThan(0);
     });
 
     it('should handle verification failure', async () => {
@@ -415,12 +416,12 @@ describe('Mailer', () => {
   });
 
   describe('plugin system', () => {
-    const mockPlugin: Plugin = {
+    const mockPlugin = {
       name: 'test-plugin',
       version: '1.0.0',
       install: jest.fn(),
       uninstall: jest.fn(),
-    };
+    } satisfies Plugin;
 
     it('should install plugin', () => {
       const result = mailer.use(mockPlugin);
@@ -451,7 +452,7 @@ describe('Mailer', () => {
 
     it('should uninstall plugin', () => {
       mailer.use(mockPlugin);
-      
+
       const result = mailer.unuse('test-plugin');
 
       expect(result).toBe(mailer); // Should return this for chaining
@@ -476,7 +477,9 @@ describe('Mailer', () => {
       mailer.use(errorPlugin);
 
       expect(() => mailer.unuse('error-plugin')).toThrow(MailerError);
-      expect(() => mailer.unuse('error-plugin')).toThrow("Failed to uninstall plugin 'error-plugin'");
+      expect(() => mailer.unuse('error-plugin')).toThrow(
+        "Failed to uninstall plugin 'error-plugin'",
+      );
     });
 
     it('should handle plugin without uninstall method', () => {
@@ -486,7 +489,7 @@ describe('Mailer', () => {
       };
 
       mailer.use(simplePlugin);
-      
+
       expect(() => mailer.unuse('simple-plugin')).not.toThrow();
       expect(mailer.getInstalledPlugins()).not.toContain('simple-plugin');
     });
@@ -506,15 +509,15 @@ describe('Mailer', () => {
       const closePromise = mailer.close();
 
       await expect(closePromise).resolves.not.toThrow();
-      expect(mockClient.close).toHaveBeenCalled();
+      expect(mockClient.close.mock.calls.length).toBeGreaterThan(0);
     });
 
     it('should uninstall plugins on close', async () => {
-      const mockPlugin: Plugin = {
+      const mockPlugin = {
         name: 'test-plugin',
         install: jest.fn(),
         uninstall: jest.fn(),
-      };
+      } satisfies Plugin;
 
       mailer.use(mockPlugin);
       await mailer.close();
@@ -535,13 +538,13 @@ describe('Mailer', () => {
 
       mailer.on('error', errorSpy);
       mailer.use(errorPlugin);
-      
+
       await mailer.close();
 
       expect(errorSpy).toHaveBeenCalledWith(
         expect.objectContaining({
-          message: expect.stringContaining("Error uninstalling plugin 'error-plugin'"),
-        })
+          message: expect.stringContaining("Error uninstalling plugin 'error-plugin'") as unknown,
+        }),
       );
     });
 
@@ -562,7 +565,7 @@ describe('Mailer', () => {
     it('should handle and emit client close errors', async () => {
       const errorSpy = jest.fn();
       const closeError = new Error('Failed to close connection');
-      
+
       mailer.on('error', errorSpy);
       mockClient.close.mockRejectedValue(closeError);
 
@@ -577,7 +580,7 @@ describe('Mailer', () => {
       mailer.on('error', errorSpy);
 
       const error = new Error('Client error');
-      const errorHandler = mockClient.on.mock.calls.find(call => call[0] === 'error')?.[1];
+      const errorHandler = mockClient.on.mock.calls.find((call) => call[0] === 'error')?.[1];
       errorHandler?.(error);
 
       expect(errorSpy).toHaveBeenCalledWith(error);
@@ -587,7 +590,7 @@ describe('Mailer', () => {
       const closeSpy = jest.fn();
       mailer.on('close', closeSpy);
 
-      const closeHandler = mockClient.on.mock.calls.find(call => call[0] === 'close')?.[1];
+      const closeHandler = mockClient.on.mock.calls.find((call) => call[0] === 'close')?.[1];
       closeHandler?.();
 
       expect(closeSpy).toHaveBeenCalled();
@@ -598,7 +601,7 @@ describe('Mailer', () => {
     describe('Gmail', () => {
       it('should create Gmail client', () => {
         const client = Mailer.createGmailClient('user@gmail.com', 'password');
-        
+
         expect(client).toBeInstanceOf(Mailer);
         expect(SMTPClient).toHaveBeenCalledWith(
           expect.objectContaining({
@@ -609,13 +612,13 @@ describe('Mailer', () => {
               user: 'user@gmail.com',
               pass: 'password',
             },
-          })
+          }),
         );
       });
 
       it('should create Gmail OAuth2 client', () => {
         const client = Mailer.createGmailOAuth2Client('user@gmail.com', 'token123');
-        
+
         expect(client).toBeInstanceOf(Mailer);
         expect(SMTPClient).toHaveBeenCalledWith(
           expect.objectContaining({
@@ -625,7 +628,7 @@ describe('Mailer', () => {
               user: 'user@gmail.com',
               accessToken: 'token123',
             },
-          })
+          }),
         );
       });
     });
@@ -633,7 +636,7 @@ describe('Mailer', () => {
     describe('Outlook', () => {
       it('should create Outlook client', () => {
         const client = Mailer.createOutlookClient('user@outlook.com', 'password');
-        
+
         expect(client).toBeInstanceOf(Mailer);
         expect(SMTPClient).toHaveBeenCalledWith(
           expect.objectContaining({
@@ -643,13 +646,13 @@ describe('Mailer', () => {
               user: 'user@outlook.com',
               pass: 'password',
             },
-          })
+          }),
         );
       });
 
       it('should create Outlook OAuth2 client', () => {
         const client = Mailer.createOutlookOAuth2Client('user@outlook.com', 'token123');
-        
+
         expect(client).toBeInstanceOf(Mailer);
         expect(SMTPClient).toHaveBeenCalledWith(
           expect.objectContaining({
@@ -659,7 +662,7 @@ describe('Mailer', () => {
               user: 'user@outlook.com',
               accessToken: 'token123',
             },
-          })
+          }),
         );
       });
     });
@@ -667,7 +670,7 @@ describe('Mailer', () => {
     describe('Yahoo', () => {
       it('should create Yahoo client', () => {
         const client = Mailer.createYahooClient('user@yahoo.com', 'password');
-        
+
         expect(client).toBeInstanceOf(Mailer);
         expect(SMTPClient).toHaveBeenCalledWith(
           expect.objectContaining({
@@ -677,7 +680,7 @@ describe('Mailer', () => {
               user: 'user@yahoo.com',
               pass: 'password',
             },
-          })
+          }),
         );
       });
     });
@@ -686,11 +689,13 @@ describe('Mailer', () => {
   describe('async event handling', () => {
     it('should handle async event listeners', async () => {
       let eventFired = false;
-      
-      mailer.on('beforeSend', async () => {
-        await new Promise(resolve => setTimeout(resolve, 10));
+
+      const listener = async (): Promise<void> => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
         eventFired = true;
-      });
+      };
+      // Mailer's dispatcher awaits promises returned by ordinary EventEmitter listeners.
+      mailer.on('beforeSend', listener as () => void);
 
       await mailer.send(validMessage);
 
@@ -700,7 +705,7 @@ describe('Mailer', () => {
     it('should handle event listener errors', async () => {
       const errorSpy = jest.fn();
       mailer.on('error', errorSpy);
-      
+
       mailer.on('beforeSend', () => {
         throw new Error('Event handler error');
       });
@@ -709,8 +714,8 @@ describe('Mailer', () => {
 
       expect(errorSpy).toHaveBeenCalledWith(
         expect.objectContaining({
-          message: expect.stringContaining('Error in beforeSend event handler'),
-        })
+          message: expect.stringContaining('Error in beforeSend event handler') as unknown,
+        }),
       );
     });
   });

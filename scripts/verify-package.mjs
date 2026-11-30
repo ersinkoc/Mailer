@@ -37,11 +37,16 @@ try {
     import mailer = require('@oxog/mailer');
     export type Email = (client: mailer.Mailer, message: mailer.Message) => ReturnType<mailer.Mailer['send']>;
   `);
-  execFileSync(process.execPath, ['runtime.mjs', version], { cwd: fixture, stdio: 'inherit' });
+  const runtimes = [process.execPath, process.env.MAILER_COMPAT_NODE].filter(Boolean);
+  for (const runtime of new Set(runtimes)) {
+    execFileSync(runtime, ['runtime.mjs', version], { cwd: fixture, stdio: 'inherit' });
+    const nodeVersion = execFileSync(runtime, ['--version'], { encoding: 'utf8' }).trim();
+    process.stdout.write(`Installed @oxog/mailer@${version} passed ESM and CommonJS on Node ${nodeVersion}.\n`);
+  }
   execFileSync(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '--noEmit', '--strict',
     '--module', 'NodeNext', '--typeRoots', join(root, 'node_modules/@types'), '--types', 'node',
     'consumer.mts', 'consumer.cts'], { cwd: fixture, stdio: 'inherit' });
-  process.stdout.write(`Installed @oxog/mailer@${version} passed ESM, CommonJS and NodeNext checks.\n`);
+  process.stdout.write(`Installed @oxog/mailer@${version} passed the NodeNext declaration check.\n`);
 } finally {
   rmSync(fixture, { recursive: true, force: true });
 }
