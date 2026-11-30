@@ -7,13 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.1.1]
+## [1.2.0] - 2026-11-30
+
+This release includes the unpublished 1.1.1 changes. 1.1.0 on npm could not be
+loaded with `require()` (its `dist/index.js` was ES module code) and had no
+`dist/index.mjs` for `import`, and it waited for a server reply after every
+line of the message body, so messages could not be delivered.
 
 ### Fixed
 
-- Include working ESM and CommonJS entries and their matching TypeScript declarations in the npm package.
-- Send SMTP message content and the DATA terminator together before waiting for the server's reply.
-- Keep message bodies out of SMTP command diagnostics.
+- Packaging: working CommonJS and ESM entry points with matching type declarations (`.d.ts` for `require`, `.d.mts` for `import`); `@oxog/mailer/package.json` is exported.
+- Message content and the DATA terminator are sent in one write instead of one command per line.
+- An unreachable server, a dropped connection or an idle socket timeout no longer crash the process with an unhandled `error` event when no `error` listener is attached; the error is delivered through the rejected promise.
+- Commands still waiting for a reply are rejected when the connection closes, errors or times out; `send()` no longer hangs forever.
+- A greeting other than `220` is reported as an error (with its status code) instead of hanging, and `greetingTimeout` is now applied.
+- Replies without text (e.g. a bare `250`) are accepted instead of hanging.
+- The `name` option is now sent with EHLO/HELO; previously the server's host name was sent.
+- After a failed transaction (e.g. all recipients refused) `RSET` is sent, so the next message on the same connection is no longer refused with `503 nested MAIL command`.
+- Concurrent `send()` calls are queued instead of interleaving their SMTP commands on one connection (which made them hang).
+- `pool`, `pool.max`/`maxConnections`, `pool.idle`, `pool.acquire` and `maxMessages` were ignored; they now work as documented.
+- `result.messageId` is the `Message-ID` written into the message. Previously it was either the server's queue id or a second, unrelated generated id.
+- AUTH LOGIN and CRAM-MD5 credentials were written to the debug log (base64); continuation lines are now masked.
+- A rejected XOAUTH2 token was treated as a successful login and the next command (`MAIL FROM`) was consumed as the SASL response; it now fails with `EAUTH` and status `535`. AUTH replies are checked for the exact expected code (`235`/`334`).
+- Capabilities learned before STARTTLS (e.g. a small `SIZE`) are discarded after the TLS upgrade, as RFC 3207 requires; data buffered before the handshake is dropped.
+- Header injection: CR/LF in the subject, display names, address strings, custom header names and values, `references`, `inReplyTo`, `messageId`, attachment file names, content types, `cid` and attachment headers is rejected with a `MailerError` before anything is sent.
+- Non-ASCII subjects, display names and custom header values are RFC 2047 encoded (they were sent as raw 8-bit bytes); long headers are folded so no line exceeds the SMTP limit; display names with special characters are quoted and escaped.
+- Attachment file names with quotes or backslashes are escaped, and non-ASCII names use RFC 2231 `filename*` (with an encoded `name` parameter for older clients).
+- Quoted-printable lines are at most 76 characters including the soft line break (were 77), and trailing spaces and tabs before a line break are encoded.
+- `encoding: 'quoted-printable'` attachments given as a Buffer or file keep their exact bytes (they were decoded as UTF-8 and corrupted).
+- No `servername` (SNI) is sent when `host` is an IP address (Node.js deprecation DEP0123).
+- `MailerError#documentation` pointed to a page that does not exist; it now links to the README error code table.
+
+### Added
+
+- `requireTLS` option: fail instead of authenticating or sending in plain text when the server does not offer STARTTLS. The Gmail, Outlook and Yahoo factory methods enable it.
+- `tls.ca` and `tls.servername` options to trust a private CA without disabling certificate verification.
+- Attachments can be given as readable streams (`content`), as the `Attachment` type already allowed.
+- `TLSOptions` type export.
+
+### Changed
+
+- `result.response` is the server's final reply (e.g. `250 2.0.0 Ok: queued as ABC123`) instead of the fixed text `Message sent successfully`.
+- A refused `MAIL FROM` is reported as `ESENDER` and a message refused after DATA as `EMESSAGE` (both were `ESMTP`); `statusCode` and `response` are unchanged.
+- `error` events from `Mailer` are only emitted when an `error` listener is registered; failures are always delivered through the rejected promise.
+- Display names that do not need quoting are no longer quoted (`Plain <a@example.com>`); address strings like `Name <a@example.com>` are re-formatted.
+- Email addresses containing `<>()[]\,;:"` are rejected.
+- `quotedPrintableEncode()` accepts a `Buffer` (binary mode, line breaks are encoded).
+- Messages are built and validated before connecting, and the exact size is checked against the server's `SIZE`.
+- An idle connection no longer keeps the Node.js process alive.
+- Development: Jest runs without `--forceExit`; tests use a local fake SMTP server (plain, STARTTLS and implicit TLS) instead of mocked sockets; `npm run check` and `npm run test:package`; CI tests Node.js 18–24 and no longer publishes on every push to `main` (publishing is a manual workflow using npm trusted publishing).
 
 ## [1.1.0] - 2025-12-15
 

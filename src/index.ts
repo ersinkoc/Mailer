@@ -11,6 +11,7 @@ export type {
   Plugin,
   Logger,
   PoolOptions,
+  TLSOptions,
   ConnectionOptions,
   SMTPCapabilities,
 } from './types';

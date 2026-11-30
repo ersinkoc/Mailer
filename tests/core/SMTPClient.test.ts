@@ -149,10 +149,10 @@ describe('SMTPClient', () => {
       const result = await client.send(basicMessage);
 
       expect(result).toEqual({
-        messageId: 'ABC123',
+        messageId: expect.stringMatching(/^\d+\.[0-9a-f]{24}@localhost$/) as unknown as string,
         accepted: ['recipient@example.com'],
         rejected: [],
-        response: 'Message sent successfully',
+        response: '250 queued as ABC123',
         envelope: {
           from: 'sender@example.com',
           to: ['recipient@example.com'],
@@ -537,13 +537,6 @@ describe('SMTPClient', () => {
       mockConnection.connect.mockRejectedValue(new Error('Connection failed'));
 
       await expect(client.send(basicMessage)).rejects.toThrow();
-    });
-
-    it('should throw if connection is null after connect attempt', async () => {
-      const badClient = new SMTPClient(defaultOptions);
-      jest.spyOn(badClient, 'connect').mockResolvedValue(undefined);
-
-      await expect(badClient.send(basicMessage)).rejects.toThrow('Connection not established');
     });
 
     it('should wrap non-MailerError exceptions', async () => {

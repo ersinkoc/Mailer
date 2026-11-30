@@ -1,30 +1,57 @@
 import { SMTPConnection, SMTPState } from './SMTPConnection';
 import { SMTPAuth } from './SMTPAuth';
-import { MailerOptions, Message, SendResult, Address } from '../types';
+import { MailerOptions, Message, SendResult, Address, Attachment, PoolOptions } from '../types';
 import { MailerError, ErrorCodes } from '../errors/MailerError';
 import { SimpleEncoding } from '../utils/simple-encoding';
+import {
+  assertSingleLine,
+  encodeText,
+  foldHeader,
+  formatAddress,
+  formatNameParameter,
+  formatParameter,
+  parseAddress,
+} from '../utils/mime';
 import { EventEmitter } from 'events';
-import { readFileSync, statSync } from 'fs';
+import { randomBytes } from 'crypto';
+import { promises as fs } from 'fs';
 import { basename } from 'path';
 
+type NormalizedOptions = Required<Omit<MailerOptions, 'auth'>> & { auth?: MailerOptions['auth'] };
+
+interface PooledConnection {
+  connection: SMTPConnection;
+  busy: boolean;
+  messages: number;
+  idleTimer: NodeJS.Timeout | null;
+}
+
+interface Envelope {
+  from: string;
+  to: string[];
+}
+
+/** Header names that are generated from `Message` fields and cannot be overridden. */
+const FORBIDDEN_HEADERS = ['from', 'to', 'cc', 'bcc', 'subject', 'date', 'message-id'];
+const HEADER_NAME = /^[A-Za-z0-9-]+$/;
+
 export class SMTPClient extends EventEmitter {
-  private connection: SMTPConnection | null = null;
-  private auth: SMTPAuth | null = null;
-  private options: Required<Omit<MailerOptions, 'auth'>> & { auth?: MailerOptions['auth'] };
-  private lastSendTime = 0;
+  private options: NormalizedOptions;
+  private connections: PooledConnection[] = [];
+  private waiters: Array<() => void> = [];
+  private nextSendTime = 0;
 
   constructor(options: MailerOptions) {
     super();
     this.options = this.normalizeOptions(options);
   }
 
-  private normalizeOptions(
-    options: MailerOptions,
-  ): Required<Omit<MailerOptions, 'auth'>> & { auth?: MailerOptions['auth'] } {
+  private normalizeOptions(options: MailerOptions): NormalizedOptions {
     return {
       host: options.host,
       port: options.port || (options.secure ? 465 : 587),
       secure: options.secure || false,
+      requireTLS: options.requireTLS || false,
       auth: options.auth,
       tls: options.tls || { rejectUnauthorized: true },
       pool: options.pool || false,
@@ -41,119 +68,220 @@ export class SMTPClient extends EventEmitter {
     };
   }
 
-  public async connect(): Promise<void> {
-    if (this.connection && this.connection.getState() !== SMTPState.CLOSED) {
-      return;
-    }
+  private get poolOptions(): PoolOptions {
+    return typeof this.options.pool === 'object' ? this.options.pool : {};
+  }
 
-    this.connection = new SMTPConnection({
+  private get maxConnections(): number {
+    if (!this.options.pool) return 1;
+    return Math.max(1, this.poolOptions.max || this.options.maxConnections);
+  }
+
+  /** Opens (or reuses) a connection: greeting, EHLO, STARTTLS and AUTH. */
+  public async connect(): Promise<void> {
+    const entry = await this.acquire();
+    this.release(entry, true);
+  }
+
+  private createConnection(): SMTPConnection {
+    const connection = new SMTPConnection({
       host: this.options.host,
       port: this.options.port,
       secure: this.options.secure,
       connectionTimeout: this.options.connectionTimeout,
       greetingTimeout: this.options.greetingTimeout,
       socketTimeout: this.options.socketTimeout,
+      name: this.options.name,
       tls: this.options.tls,
     });
 
-    this.setupConnectionHandlers();
-
-    await this.connection.connect();
-
-    // Upgrade to TLS if not secure and STARTTLS is available
-    if (!this.options.secure && this.connection.getCapabilities().starttls) {
-      await this.connection.upgradeToTLS();
+    connection.on('error', (error) => {
+      if (this.listenerCount('error') > 0) this.emit('error', error);
+    });
+    connection.on('close', () => {
+      this.emit('close');
+    });
+    if (this.options.debug) {
+      connection.on('command', (command) => {
+        this.log('debug', `> ${command}`);
+      });
     }
+    return connection;
+  }
 
-    // Authenticate if credentials provided
-    if (this.options.auth) {
-      this.auth = new SMTPAuth(this.connection);
-      await this.auth.authenticate(this.options.auth);
+  private async open(connection: SMTPConnection): Promise<void> {
+    try {
+      await connection.connect();
+
+      if (!this.options.secure) {
+        if (connection.getCapabilities().starttls) {
+          await connection.upgradeToTLS();
+        } else if (this.options.requireTLS) {
+          throw new MailerError(
+            'The server does not offer STARTTLS but requireTLS is set',
+            ErrorCodes.TLS_FAILED,
+            undefined,
+            undefined,
+            'Use a server that supports STARTTLS, or connect with secure: true',
+          );
+        }
+      }
+
+      if (this.options.auth) {
+        await new SMTPAuth(connection).authenticate(this.options.auth);
+      }
+    } catch (error) {
+      connection.close();
+      throw error;
     }
   }
 
-  private setupConnectionHandlers(): void {
-    if (!this.connection) return;
+  private async acquire(): Promise<PooledConnection> {
+    const deadline = this.poolOptions.acquire ? Date.now() + this.poolOptions.acquire : Infinity;
 
-    this.connection.on('error', (error) => {
-      this.emit('error', error);
+    for (;;) {
+      // Forget connections that died while idle.
+      this.connections = this.connections.filter(
+        (entry) => entry.busy || entry.connection.getState() === SMTPState.READY,
+      );
+
+      const idle = this.connections.find((entry) => !entry.busy);
+      if (idle) {
+        idle.busy = true;
+        if (idle.idleTimer) clearTimeout(idle.idleTimer);
+        idle.idleTimer = null;
+        return idle;
+      }
+
+      if (this.connections.length < this.maxConnections) {
+        const entry: PooledConnection = {
+          connection: this.createConnection(),
+          busy: true,
+          messages: 0,
+          idleTimer: null,
+        };
+        this.connections.push(entry);
+        try {
+          await this.open(entry.connection);
+          return entry;
+        } catch (error) {
+          this.remove(entry);
+          this.wakeWaiter();
+          throw error;
+        }
+      }
+
+      await this.waitForConnection(deadline);
+    }
+  }
+
+  private waitForConnection(deadline: number): Promise<void> {
+    return new Promise((resolve, reject) => {
+      let timer: NodeJS.Timeout | null = null;
+      const wake = (): void => {
+        if (timer) clearTimeout(timer);
+        resolve();
+      };
+      this.waiters.push(wake);
+      if (deadline !== Infinity) {
+        timer = setTimeout(
+          () => {
+            this.waiters = this.waiters.filter((waiter) => waiter !== wake);
+            reject(
+              new MailerError(
+                'Timed out waiting for a free connection',
+                ErrorCodes.POOL_EXHAUSTED,
+                undefined,
+                undefined,
+                'Increase pool.max or pool.acquire',
+              ),
+            );
+          },
+          Math.max(0, deadline - Date.now()),
+        );
+      }
     });
+  }
 
-    this.connection.on('close', () => {
-      this.emit('close');
-    });
+  private wakeWaiter(): void {
+    this.waiters.shift()?.();
+  }
 
-    if (this.options.debug) {
-      this.connection.on('command', (command) => {
-        this.log('debug', `> ${command}`);
-      });
+  private remove(entry: PooledConnection): void {
+    if (entry.idleTimer) clearTimeout(entry.idleTimer);
+    entry.idleTimer = null;
+    this.connections = this.connections.filter((candidate) => candidate !== entry);
+  }
+
+  private release(entry: PooledConnection, reusable: boolean): void {
+    entry.busy = false;
+    const alive = entry.connection.getState() === SMTPState.READY;
+
+    if (!reusable || !alive || entry.messages >= this.options.maxMessages) {
+      this.remove(entry);
+      void entry.connection.quit();
+    } else if (this.options.pool && this.poolOptions.idle) {
+      entry.idleTimer = setTimeout(() => {
+        if (entry.busy) return;
+        this.remove(entry);
+        void entry.connection.quit();
+      }, this.poolOptions.idle);
+      entry.idleTimer.unref();
+    }
+
+    this.wakeWaiter();
+  }
+
+  private async throttle(): Promise<void> {
+    if (this.options.rateLimit <= 0) return;
+    const interval = 1000 / this.options.rateLimit;
+    const now = Date.now();
+    const start = Math.max(now, this.nextSendTime);
+    this.nextSendTime = start + interval;
+    if (start > now) {
+      await new Promise((resolve) => setTimeout(resolve, start - now));
     }
   }
 
   public async send(message: Message): Promise<SendResult> {
-    // Enforce rate limiting
-    if (this.options.rateLimit > 0) {
-      const now = Date.now();
-      const timeSinceLastSend = now - this.lastSendTime;
-      const minInterval = 1000 / this.options.rateLimit;
+    // Build (and validate) the whole message before touching the network.
+    const envelope = this.createEnvelope(message);
+    const messageId = this.normalizeMessageId(message.messageId) ?? this.generateMessageId();
+    const data = await this.buildMessageData(message, messageId);
 
-      if (timeSinceLastSend < minInterval) {
-        const waitTime = minInterval - timeSinceLastSend;
-        await new Promise((resolve) => setTimeout(resolve, waitTime));
-      }
-
-      this.lastSendTime = Date.now();
-    }
-
-    if (!this.connection || this.connection.getState() !== SMTPState.READY) {
-      await this.connect();
-    }
-
-    if (!this.connection) {
-      throw new MailerError('Connection not established', ErrorCodes.CONNECTION_FAILED);
-    }
+    await this.throttle();
+    const entry = await this.acquire();
+    let reusable = true;
 
     try {
-      // Normalize addresses
-      const envelope = this.createEnvelope(message);
-
-      // Send MAIL FROM
-      await this.sendMailFrom(envelope.from);
-
-      // Send RCPT TO for all recipients
-      const accepted: string[] = [];
-      const rejected: string[] = [];
-
-      for (const recipient of envelope.to) {
-        try {
-          await this.sendRcptTo(recipient);
-          accepted.push(recipient);
-        } catch {
-          rejected.push(recipient);
-        }
-      }
-
-      if (accepted.length === 0) {
+      const sizeLimit = entry.connection.getCapabilities().size;
+      const messageSize = Buffer.byteLength(data, 'utf-8');
+      if (sizeLimit && messageSize > sizeLimit) {
         throw new MailerError(
-          'All recipients were rejected',
-          ErrorCodes.INVALID_RECIPIENT,
+          `Message size (${messageSize} bytes) exceeds server limit (${sizeLimit} bytes)`,
+          ErrorCodes.MESSAGE_REJECTED,
           undefined,
           undefined,
-          'Check recipient email addresses',
+          'Reduce message size or remove attachments',
         );
       }
 
-      // Send DATA
-      const messageId = await this.sendData(message, envelope);
+      const { accepted, rejected, response } = await this.transact(
+        entry.connection,
+        envelope,
+        data,
+      );
+      entry.messages++;
 
       return {
         messageId,
         accepted,
         rejected,
-        response: 'Message sent successfully',
+        response,
         envelope,
       };
     } catch (error) {
+      reusable = await this.reset(entry.connection);
       if (error instanceof MailerError) {
         throw error;
       }
@@ -161,191 +289,162 @@ export class SMTPClient extends EventEmitter {
         `Failed to send message: ${(error as Error).message}`,
         ErrorCodes.MESSAGE_REJECTED,
       );
+    } finally {
+      this.release(entry, reusable);
     }
   }
 
-  private createEnvelope(message: Message): { from: string; to: string[] } {
-    const from = this.extractAddress(message.from);
-    const to: string[] = [];
-
-    // Add TO recipients (only if defined)
-    if (message.to) {
-      const toAddresses = Array.isArray(message.to) ? message.to : [message.to];
-      to.push(...toAddresses.map((addr) => this.extractAddress(addr)));
-    }
-
-    // Add CC recipients
-    if (message.cc) {
-      const ccAddresses = Array.isArray(message.cc) ? message.cc : [message.cc];
-      to.push(...ccAddresses.map((addr) => this.extractAddress(addr)));
-    }
-
-    // Add BCC recipients
-    if (message.bcc) {
-      const bccAddresses = Array.isArray(message.bcc) ? message.bcc : [message.bcc];
-      to.push(...bccAddresses.map((addr) => this.extractAddress(addr)));
-    }
-
-    // Remove duplicates
-    const uniqueTo = [...new Set(to)];
-
-    return { from, to: uniqueTo };
-  }
-
-  private extractAddress(addr: string | Address): string {
-    if (typeof addr === 'string') {
-      // Extract email from "Name <email@example.com>" format
-      const match = addr.match(/<([^>]+)>/);
-      return match ? (match[1] ?? addr) : addr;
-    }
-    return addr.address;
-  }
-
-  private formatAddress(addr: string | Address): string {
-    if (typeof addr === 'string') {
-      return addr;
-    }
-    return addr.name ? `"${addr.name}" <${addr.address}>` : addr.address;
-  }
-
-  private async sendMailFrom(from: string): Promise<void> {
-    if (!this.connection) throw new Error('No connection');
-
-    const response = await this.connection.sendCommand(`MAIL FROM:<${from}>`);
-    this.log('debug', `< ${response}`);
-  }
-
-  private async sendRcptTo(to: string): Promise<void> {
-    if (!this.connection) throw new Error('No connection');
-
+  /** Aborts an unfinished transaction (RSET) so the connection can be reused. */
+  private async reset(connection: SMTPConnection): Promise<boolean> {
+    if (connection.getState() !== SMTPState.READY) return false;
     try {
-      const response = await this.connection.sendCommand(`RCPT TO:<${to}>`);
+      await connection.sendCommand('RSET');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async transact(
+    connection: SMTPConnection,
+    envelope: Envelope,
+    data: string,
+  ): Promise<{ accepted: string[]; rejected: string[]; response: string }> {
+    try {
+      const response = await connection.sendCommand(`MAIL FROM:<${envelope.from}>`);
       this.log('debug', `< ${response}`);
     } catch (error) {
-      if (error instanceof MailerError) {
+      if (error instanceof MailerError && error.code === ErrorCodes.SMTP_ERROR) {
         throw new MailerError(
-          `Recipient rejected: ${to}`,
-          ErrorCodes.INVALID_RECIPIENT,
+          `Sender rejected: ${envelope.from}`,
+          ErrorCodes.INVALID_SENDER,
           error.statusCode,
           error.response,
-          'Check recipient email address',
+          'Check the sender address and that you may send as it',
+        );
+      }
+      throw error;
+    }
+
+    const accepted: string[] = [];
+    const rejected: string[] = [];
+
+    for (const recipient of envelope.to) {
+      try {
+        const response = await connection.sendCommand(`RCPT TO:<${recipient}>`);
+        this.log('debug', `< ${response}`);
+        accepted.push(recipient);
+      } catch (error) {
+        if (!(error instanceof MailerError) || error.code !== ErrorCodes.SMTP_ERROR) {
+          throw error;
+        }
+        rejected.push(recipient);
+      }
+    }
+
+    if (accepted.length === 0) {
+      throw new MailerError(
+        'All recipients were rejected',
+        ErrorCodes.INVALID_RECIPIENT,
+        undefined,
+        undefined,
+        'Check recipient email addresses',
+      );
+    }
+
+    try {
+      await connection.sendCommand('DATA');
+      const response = await connection.sendMessageData(data);
+      this.log('debug', `< ${response}`);
+      return { accepted, rejected, response };
+    } catch (error) {
+      if (error instanceof MailerError && error.code === ErrorCodes.SMTP_ERROR) {
+        throw new MailerError(
+          `Message rejected: ${error.response ?? error.message}`,
+          ErrorCodes.MESSAGE_REJECTED,
+          error.statusCode,
+          error.response,
+          'Check the server response for the reason',
         );
       }
       throw error;
     }
   }
 
-  private async sendData(
-    message: Message,
-    _envelope: { from: string; to: string[] },
-  ): Promise<string> {
-    if (!this.connection) throw new Error('No connection');
+  private createEnvelope(message: Message): Envelope {
+    const from = this.extractAddress(message.from);
+    const to: string[] = [];
 
-    // Check size limit if server provided one
-    const messageSize = this.estimateMessageSize(message);
-    const sizeLimit = this.connection.getCapabilities().size;
+    for (const field of [message.to, message.cc, message.bcc]) {
+      if (!field) continue;
+      const addresses = Array.isArray(field) ? field : [field];
+      to.push(...addresses.map((addr) => this.extractAddress(addr)));
+    }
 
-    if (sizeLimit && messageSize > sizeLimit) {
+    return { from, to: [...new Set(to)] };
+  }
+
+  private extractAddress(addr: string | Address): string {
+    const { address } = parseAddress(addr);
+    if (/[\s<>]/.test(address)) {
       throw new MailerError(
-        `Message size (${messageSize} bytes) exceeds server limit (${sizeLimit} bytes)`,
-        ErrorCodes.MESSAGE_REJECTED,
+        `Invalid email address: ${JSON.stringify(address)}`,
+        ErrorCodes.INVALID_RECIPIENT,
         undefined,
         undefined,
-        'Reduce message size or remove attachments',
+        'Provide valid email addresses',
       );
     }
-
-    // Start DATA command
-    await this.connection.sendCommand('DATA');
-
-    const messageData = this.buildMessageData(message, _envelope);
-    const response = await this.connection.sendMessageData(messageData);
-    this.log('debug', `< ${response}`);
-
-    // Extract message ID from response if available
-    const messageIdMatch = response.match(/queued as ([A-Za-z0-9]+)/);
-    return messageIdMatch
-      ? (messageIdMatch[1] ?? this.generateMessageId())
-      : this.generateMessageId();
+    return address;
   }
 
-  private estimateMessageSize(message: Message): number {
-    // Calculate approximate message size including attachments
-    let size = 0;
-
-    if (message.text) size += message.text.length;
-    if (message.html) size += message.html.length;
-
-    if (message.attachments) {
-      for (const attachment of message.attachments) {
-        if (typeof attachment.content === 'string') {
-          size += attachment.content.length;
-        } else if (Buffer.isBuffer(attachment.content)) {
-          size += attachment.content.length;
-        } else if (attachment.path) {
-          // Estimate file size
-          try {
-            const stats = statSync(attachment.path);
-            size += stats.size;
-          } catch {
-            // Ignore if can't read
-          }
-        }
-      }
+  private normalizeMessageId(messageId: string | undefined): string | undefined {
+    if (messageId === undefined || messageId === '') return undefined;
+    const id = messageId.trim().replace(/^<(.*)>$/, '$1');
+    if (/[\s<>]/.test(id)) {
+      throw new MailerError(
+        'Invalid messageId: it must not contain whitespace or angle brackets',
+        ErrorCodes.INVALID_CONFIG,
+      );
     }
-
-    // Add overhead for headers, encoding, etc. (approximate)
-    size += 1000;
-
-    return size;
+    return id;
   }
 
-  private buildMessageData(message: Message, _envelope: { from: string; to: string[] }): string {
+  private formatAddressList(field: string | Address | Array<string | Address>): string {
+    const addresses = Array.isArray(field) ? field : [field];
+    return addresses.map((addr) => formatAddress(addr)).join(', ');
+  }
+
+  private async buildMessageData(message: Message, messageId: string): Promise<string> {
     const headers: string[] = [];
+    const add = (name: string, value: string): void => {
+      headers.push(foldHeader(name, value));
+    };
 
-    // Required headers
-    headers.push(`From: ${this.formatAddress(message.from)}`);
+    add('From', this.formatAddressList(message.from));
+    if (message.to) add('To', this.formatAddressList(message.to));
+    if (message.cc) add('Cc', this.formatAddressList(message.cc));
 
-    if (message.to) {
-      const toAddresses = Array.isArray(message.to) ? message.to : [message.to];
-      headers.push(`To: ${toAddresses.map((addr) => this.formatAddress(addr)).join(', ')}`);
-    }
+    assertSingleLine(message.subject, 'subject');
+    add('Subject', encodeText(message.subject));
+    add('Date', (message.date || new Date()).toUTCString());
+    add('Message-ID', `<${messageId}>`);
 
-    if (message.cc) {
-      const ccAddresses = Array.isArray(message.cc) ? message.cc : [message.cc];
-      headers.push(`Cc: ${ccAddresses.map((addr) => this.formatAddress(addr)).join(', ')}`);
-    }
-
-    headers.push(`Subject: ${message.subject}`);
-    headers.push(`Date: ${(message.date || new Date()).toUTCString()}`);
-    headers.push(`Message-ID: <${message.messageId || this.generateMessageId()}>`);
-
-    // Optional headers
     if (message.priority) {
       const priorityMap = {
         high: '1 (Highest)',
         normal: '3 (Normal)',
         low: '5 (Lowest)',
       };
-      headers.push(`X-Priority: ${priorityMap[message.priority]}`);
+      add('X-Priority', priorityMap[message.priority]);
     }
 
-    if (message.references) {
-      headers.push(`References: ${message.references}`);
-    }
+    if (message.references) add('References', message.references);
+    if (message.inReplyTo) add('In-Reply-To', message.inReplyTo);
 
-    if (message.inReplyTo) {
-      headers.push(`In-Reply-To: ${message.inReplyTo}`);
-    }
-
-    // Custom headers
     if (message.headers) {
-      const forbiddenHeaders = ['from', 'to', 'cc', 'bcc', 'subject', 'date', 'message-id'];
-
       for (const [key, value] of Object.entries(message.headers)) {
-        const lowerKey = key.toLowerCase();
-
-        if (forbiddenHeaders.includes(lowerKey)) {
+        if (FORBIDDEN_HEADERS.includes(key.toLowerCase())) {
           throw new MailerError(
             `Cannot override header: ${key}`,
             ErrorCodes.INVALID_CONFIG,
@@ -354,208 +453,189 @@ export class SMTPClient extends EventEmitter {
             'Remove forbidden header from custom headers',
           );
         }
-
-        // Validate header format
-        if (!/^[A-Za-z0-9-]+$/.test(key)) {
+        if (!HEADER_NAME.test(key)) {
           throw new MailerError(`Invalid header name: ${key}`, ErrorCodes.INVALID_CONFIG);
         }
-
-        headers.push(`${key}: ${value}`);
+        assertSingleLine(String(value), `${key} header`);
+        add(key, encodeText(String(value)));
       }
     }
 
-    // MIME headers
-    headers.push('MIME-Version: 1.0');
+    add('MIME-Version', '1.0');
 
-    // Handle attachments if present
-    if (message.attachments && message.attachments.length > 0) {
-      const boundary = this.generateBoundary();
-      headers.push(`Content-Type: multipart/mixed; boundary="${boundary}"`);
+    const body = this.buildBody(message);
 
-      const parts: string[] = [''];
-
-      // Add message body as the first part
-      parts.push(`--${boundary}`);
-
-      if (message.html && message.text) {
-        const altBoundary = this.generateBoundary();
-        parts.push(`Content-Type: multipart/alternative; boundary="${altBoundary}"`);
-        parts.push('');
-        parts.push(`--${altBoundary}`);
-        parts.push('Content-Type: text/plain; charset=utf-8');
-        parts.push('Content-Transfer-Encoding: quoted-printable');
-        parts.push('');
-        parts.push(SimpleEncoding.quotedPrintableEncode(message.text));
-        parts.push(`--${altBoundary}`);
-        parts.push('Content-Type: text/html; charset=utf-8');
-        parts.push('Content-Transfer-Encoding: quoted-printable');
-        parts.push('');
-        parts.push(SimpleEncoding.quotedPrintableEncode(message.html));
-        parts.push(`--${altBoundary}--`);
-      } else if (message.html) {
-        parts.push('Content-Type: text/html; charset=utf-8');
-        parts.push('Content-Transfer-Encoding: quoted-printable');
-        parts.push('');
-        parts.push(SimpleEncoding.quotedPrintableEncode(message.html));
-      } else {
-        parts.push('Content-Type: text/plain; charset=utf-8');
-        parts.push('Content-Transfer-Encoding: quoted-printable');
-        parts.push('');
-        parts.push(SimpleEncoding.quotedPrintableEncode(message.text || ''));
-      }
-
-      // Add attachments
-      for (const attachment of message.attachments) {
-        parts.push(`--${boundary}`);
-
-        const contentType = attachment.contentType || 'application/octet-stream';
-        const disposition = attachment.contentDisposition || 'attachment';
-        const encoding = attachment.encoding || 'base64';
-
-        parts.push(
-          `Content-Type: ${contentType}${attachment.filename ? `; name="${attachment.filename}"` : ''}`,
-        );
-        parts.push(`Content-Transfer-Encoding: ${encoding}`);
-        parts.push(
-          `Content-Disposition: ${disposition}${attachment.filename ? `; filename="${attachment.filename}"` : ''}`,
-        );
-
-        if (attachment.cid) {
-          parts.push(`Content-ID: <${attachment.cid}>`);
-        }
-
-        if (attachment.headers) {
-          for (const [key, value] of Object.entries(attachment.headers)) {
-            parts.push(`${key}: ${value}`);
-          }
-        }
-
-        parts.push('');
-
-        // Add attachment content
-        let content: Buffer | undefined;
-
-        if (attachment.path) {
-          try {
-            content = readFileSync(attachment.path);
-            // Set filename from path if not provided
-            if (!attachment.filename && typeof attachment.path === 'string') {
-              const filename = basename(attachment.path);
-
-              // Find the indices of Content-Type and Content-Disposition headers
-              let contentTypeIdx = -1;
-              let contentDispositionIdx = -1;
-
-              for (let i = 0; i < parts.length; i++) {
-                const part = parts[i] ?? '';
-                if (part.startsWith('Content-Type:')) {
-                  contentTypeIdx = i;
-                }
-                if (part.startsWith('Content-Disposition:')) {
-                  contentDispositionIdx = i;
-                }
-              }
-
-              // Update headers if found and not already set
-              if (contentTypeIdx >= 0) {
-                const ctPart = parts[contentTypeIdx] ?? '';
-                if (!ctPart.includes('name=')) {
-                  parts[contentTypeIdx] += `; name="${filename}"`;
-                }
-              }
-              if (
-                contentDispositionIdx >= 0 &&
-                !(parts[contentDispositionIdx] ?? '').includes('filename=')
-              ) {
-                parts[contentDispositionIdx] += `; filename="${filename}"`;
-              }
-            }
-          } catch {
-            throw new MailerError(
-              `Failed to read attachment file: ${attachment.path}`,
-              ErrorCodes.INVALID_CONFIG,
-              undefined,
-              undefined,
-              'Check file path and permissions',
-            );
-          }
-        } else if (attachment.content) {
-          if (typeof attachment.content === 'string') {
-            content = Buffer.from(attachment.content, 'utf-8');
-          } else if (Buffer.isBuffer(attachment.content)) {
-            content = attachment.content;
-          } else {
-            throw new MailerError(
-              'Attachment content must be a string or Buffer',
-              ErrorCodes.INVALID_CONFIG,
-            );
-          }
-        }
-
-        if (content) {
-          if (encoding === 'base64') {
-            parts.push(
-              content
-                .toString('base64')
-                .match(/.{1,76}/g)
-                ?.join('\r\n') || '',
-            );
-          } else if (encoding === 'quoted-printable') {
-            parts.push(SimpleEncoding.quotedPrintableEncode(content.toString('utf-8')));
-          } else {
-            parts.push(content.toString('utf-8'));
-          }
-        }
-      }
-
-      parts.push(`--${boundary}--`);
-
-      return headers.join('\r\n') + '\r\n' + parts.join('\r\n');
+    if (!message.attachments || message.attachments.length === 0) {
+      headers.push(...body.headers);
+      return `${headers.join('\r\n')}\r\n\r\n${body.content}`;
     }
 
-    // No attachments - handle simple messages
+    const boundary = this.generateBoundary();
+    add('Content-Type', `multipart/mixed; boundary="${boundary}"`);
+
+    const parts: string[] = [`--${boundary}`, ...body.headers, '', body.content];
+    for (const attachment of message.attachments) {
+      parts.push(`--${boundary}`, await this.buildAttachment(attachment));
+    }
+    parts.push(`--${boundary}--`, '');
+
+    return `${headers.join('\r\n')}\r\n\r\n${parts.join('\r\n')}`;
+  }
+
+  private buildBody(message: Message): { headers: string[]; content: string } {
+    const textPart = (type: string, content: string): string[] => [
+      `Content-Type: ${type}; charset=utf-8`,
+      'Content-Transfer-Encoding: quoted-printable',
+      '',
+      SimpleEncoding.quotedPrintableEncode(content),
+    ];
+
     if (message.html && message.text) {
       const boundary = this.generateBoundary();
-      headers.push(`Content-Type: multipart/alternative; boundary="${boundary}"`);
+      return {
+        headers: [foldHeader('Content-Type', `multipart/alternative; boundary="${boundary}"`)],
+        content: [
+          `--${boundary}`,
+          ...textPart('text/plain', message.text),
+          `--${boundary}`,
+          ...textPart('text/html', message.html),
+          `--${boundary}--`,
+          '',
+        ].join('\r\n'),
+      };
+    }
 
-      const body = [
-        '',
-        `--${boundary}`,
-        'Content-Type: text/plain; charset=utf-8',
-        'Content-Transfer-Encoding: quoted-printable',
-        '',
-        SimpleEncoding.quotedPrintableEncode(message.text),
-        `--${boundary}`,
-        'Content-Type: text/html; charset=utf-8',
-        'Content-Transfer-Encoding: quoted-printable',
-        '',
-        SimpleEncoding.quotedPrintableEncode(message.html),
-        `--${boundary}--`,
-      ].join('\r\n');
+    const [type, encoding, , content] = message.html
+      ? textPart('text/html', message.html)
+      : textPart('text/plain', message.text || '');
+    return { headers: [type ?? '', encoding ?? ''], content: content ?? '' };
+  }
 
-      return headers.join('\r\n') + '\r\n' + body;
-    } else if (message.html) {
-      headers.push('Content-Type: text/html; charset=utf-8');
-      headers.push('Content-Transfer-Encoding: quoted-printable');
-      return headers.join('\r\n') + '\r\n\r\n' + SimpleEncoding.quotedPrintableEncode(message.html);
-    } else {
-      headers.push('Content-Type: text/plain; charset=utf-8');
-      headers.push('Content-Transfer-Encoding: quoted-printable');
-      return (
-        headers.join('\r\n') + '\r\n\r\n' + SimpleEncoding.quotedPrintableEncode(message.text || '')
+  private async readAttachmentContent(attachment: Attachment): Promise<Buffer | undefined> {
+    if (attachment.path) {
+      try {
+        return await fs.readFile(attachment.path);
+      } catch {
+        throw new MailerError(
+          `Failed to read attachment file: ${attachment.path}`,
+          ErrorCodes.INVALID_CONFIG,
+          undefined,
+          undefined,
+          'Check file path and permissions',
+        );
+      }
+    }
+
+    const content = attachment.content;
+    if (content === undefined || content === '') return undefined;
+    if (typeof content === 'string') return Buffer.from(content, 'utf-8');
+    if (Buffer.isBuffer(content)) return content;
+    if (typeof (content as AsyncIterable<unknown>)[Symbol.asyncIterator] === 'function') {
+      const chunks: Buffer[] = [];
+      for await (const chunk of content as AsyncIterable<string | Buffer>) {
+        chunks.push(typeof chunk === 'string' ? Buffer.from(chunk, 'utf-8') : chunk);
+      }
+      return Buffer.concat(chunks);
+    }
+    throw new MailerError(
+      'Attachment content must be a string, Buffer or readable stream',
+      ErrorCodes.INVALID_CONFIG,
+    );
+  }
+
+  private async buildAttachment(attachment: Attachment): Promise<string> {
+    const content = await this.readAttachmentContent(attachment);
+    const filename =
+      attachment.filename ?? (attachment.path ? basename(attachment.path) : undefined);
+    const contentType = attachment.contentType || 'application/octet-stream';
+    const disposition = attachment.contentDisposition || 'attachment';
+    const encoding = attachment.encoding || 'base64';
+
+    if (!/^[\w.+-]+\/[\w.+-]+$/.test(contentType)) {
+      throw new MailerError(
+        `Invalid attachment contentType: ${contentType}`,
+        ErrorCodes.INVALID_CONFIG,
       );
     }
+    if (!['attachment', 'inline'].includes(disposition)) {
+      throw new MailerError(
+        `Invalid attachment contentDisposition: ${disposition}`,
+        ErrorCodes.INVALID_CONFIG,
+      );
+    }
+    if (!['base64', '7bit', 'quoted-printable'].includes(encoding)) {
+      throw new MailerError(`Invalid attachment encoding: ${encoding}`, ErrorCodes.INVALID_CONFIG);
+    }
+
+    const lines: string[] = [
+      foldHeader(
+        'Content-Type',
+        filename ? `${contentType}; ${formatNameParameter(filename)}` : contentType,
+      ),
+      foldHeader('Content-Transfer-Encoding', encoding),
+      foldHeader(
+        'Content-Disposition',
+        filename ? `${disposition}; ${formatParameter('filename', filename)}` : disposition,
+      ),
+    ];
+
+    if (attachment.cid) {
+      if (/[\s<>]/.test(attachment.cid)) {
+        throw new MailerError(
+          'Invalid attachment cid: it must not contain whitespace or angle brackets',
+          ErrorCodes.INVALID_CONFIG,
+        );
+      }
+      lines.push(foldHeader('Content-ID', `<${attachment.cid}>`));
+    }
+
+    for (const [key, value] of Object.entries(attachment.headers ?? {})) {
+      if (!HEADER_NAME.test(key)) {
+        throw new MailerError(`Invalid header name: ${key}`, ErrorCodes.INVALID_CONFIG);
+      }
+      assertSingleLine(String(value), `${key} header`);
+      lines.push(foldHeader(key, encodeText(String(value))));
+    }
+
+    lines.push('');
+    if (content) lines.push(this.encodeAttachment(content, encoding));
+    return lines.join('\r\n');
+  }
+
+  private encodeAttachment(content: Buffer, encoding: string): string {
+    if (encoding === 'quoted-printable') {
+      return SimpleEncoding.quotedPrintableEncode(content);
+    }
+    if (encoding === '7bit') {
+      const text = content.toString('latin1');
+      // eslint-disable-next-line no-control-regex
+      if (/[^\x00-\x7f]/.test(text) || text.split(/\r?\n/).some((line) => line.length > 998)) {
+        throw new MailerError(
+          '7bit attachments must be ASCII with lines of at most 998 characters',
+          ErrorCodes.ENCODING_ERROR,
+          undefined,
+          undefined,
+          "Use encoding: 'base64' for this attachment",
+        );
+      }
+      return text;
+    }
+    return (
+      content
+        .toString('base64')
+        .match(/.{1,76}/g)
+        ?.join('\r\n') ?? ''
+    );
   }
 
   private generateMessageId(): string {
-    const timestamp = Date.now();
-    const random = Math.random().toString(36).substring(2, 15);
+    const random = randomBytes(12).toString('hex');
     const hostname = this.options.name.replace(/[^A-Za-z0-9.-]/g, '_');
-    return `${timestamp}.${random}@${hostname}`;
+    return `${Date.now()}.${random}@${hostname}`;
   }
 
   private generateBoundary(): string {
-    return `----=_Part_${Date.now()}_${Math.random().toString(36).substring(2, 15)}`;
+    return `----=_Part_${randomBytes(12).toString('hex')}`;
   }
 
   private log(level: string, message: string, ...args: unknown[]): void {
@@ -574,22 +654,27 @@ export class SMTPClient extends EventEmitter {
 
   public async verify(): Promise<boolean> {
     try {
-      await this.connect();
-      if (!this.connection) return false;
-
-      // Try NOOP command to verify connection
-      await this.connection.sendCommand('NOOP');
+      const entry = await this.acquire();
+      let reusable = false;
+      try {
+        await entry.connection.sendCommand('NOOP');
+        reusable = true;
+      } finally {
+        this.release(entry, reusable);
+      }
       return true;
     } catch {
       return false;
     }
   }
 
+  /** Sends QUIT on every open connection and closes them. */
   public async close(): Promise<void> {
-    if (this.connection) {
-      await this.connection.quit();
-      this.connection = null;
-      this.auth = null;
+    const entries = this.connections;
+    this.connections = [];
+    for (const entry of entries) {
+      if (entry.idleTimer) clearTimeout(entry.idleTimer);
     }
+    await Promise.all(entries.map((entry) => entry.connection.quit()));
   }
 }

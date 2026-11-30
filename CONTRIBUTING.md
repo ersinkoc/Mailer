@@ -39,7 +39,7 @@ We welcome contributions in the following areas:
 
 ### Prerequisites
 
-- Node.js 22, 24, or 26 for development checks
+- Node.js 18, 20, 22 or 24 for development checks (the same versions CI tests)
 - The npm version included with the development runtime
 - Git
 

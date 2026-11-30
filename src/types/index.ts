@@ -29,6 +29,7 @@ export interface Message {
   inReplyTo?: string;
   messageId?: string;
   date?: Date;
+  /** Not used: text and HTML bodies are always sent as UTF-8 quoted-printable. */
   encoding?: string;
 }
 
@@ -43,10 +44,27 @@ export interface SendResult {
   };
 }
 
+export interface TLSOptions {
+  /** Verify the server certificate (default: `true`). */
+  rejectUnauthorized?: boolean;
+  minVersion?: SecureVersion;
+  ciphers?: string;
+  /** Extra trusted CA certificate(s), e.g. for a private mail server. */
+  ca?: string | Buffer | Array<string | Buffer>;
+  /** Server name for SNI and certificate checks (default: `host` unless it is an IP address). */
+  servername?: string;
+}
+
 export interface MailerOptions {
   host: string;
   port?: number;
+  /** Use implicit TLS from the first byte (usually port 465). */
   secure?: boolean;
+  /**
+   * Fail instead of continuing in plain text when the server does not offer
+   * STARTTLS (default: `false`; the provider factory methods set it to `true`).
+   */
+  requireTLS?: boolean;
   auth?:
     | {
         type?: 'plain' | 'login' | 'cram-md5' | 'xoauth2';
@@ -55,17 +73,17 @@ export interface MailerOptions {
         accessToken?: string;
       }
     | undefined;
-  tls?: {
-    rejectUnauthorized?: boolean;
-    minVersion?: SecureVersion;
-    ciphers?: string;
-  };
+  tls?: TLSOptions;
+  /** Allow several connections (see `PoolOptions`); without it messages share one connection. */
   pool?: boolean | PoolOptions;
   connectionTimeout?: number;
   greetingTimeout?: number;
   socketTimeout?: number;
+  /** Not used separately: DNS lookup time counts towards `connectionTimeout`. */
   dnsTimeout?: number;
+  /** Connections allowed when `pool` is enabled (default: 5). */
   maxConnections?: number;
+  /** Messages sent over one connection before it is replaced (default: 100). */
   maxMessages?: number;
   rateLimit?: number;
   logger?: boolean | Logger;
@@ -74,9 +92,13 @@ export interface MailerOptions {
 }
 
 export interface PoolOptions {
+  /** Maximum number of connections (default: `maxConnections`). */
   max?: number;
+  /** Not used: connections are opened on demand. */
   min?: number;
+  /** Close a pooled connection after it has been idle this many ms. */
   idle?: number;
+  /** Fail a send that waited this many ms for a free connection. */
   acquire?: number;
 }
 
@@ -107,11 +129,9 @@ export interface ConnectionOptions {
   connectionTimeout: number;
   greetingTimeout: number;
   socketTimeout: number;
-  tls?: {
-    rejectUnauthorized?: boolean;
-    minVersion?: SecureVersion;
-    ciphers?: string;
-  };
+  /** Client hostname sent with EHLO/HELO (default: `localhost`). */
+  name?: string;
+  tls?: TLSOptions;
 }
 
 export interface SMTPCapabilities {

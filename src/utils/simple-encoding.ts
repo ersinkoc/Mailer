@@ -23,40 +23,40 @@ export class SimpleEncoding {
     return lines.join('\r\n');
   }
 
-  public static quotedPrintableEncode(data: string): string {
-    const bytes = Buffer.from(data, 'utf-8');
+  /**
+   * RFC 2045 quoted-printable. Encoded lines are at most 76 characters
+   * including the soft line break, and whitespace before a line break is
+   * encoded so transports cannot strip it. Text input keeps its line breaks
+   * (as CRLF); `Buffer` input is treated as binary and every byte, including
+   * CR and LF, is preserved exactly.
+   */
+  public static quotedPrintableEncode(data: string | Buffer): string {
+    if (Buffer.isBuffer(data)) {
+      return this.quotedPrintableEncodeLine(data);
+    }
+    return data
+      .split(/\r?\n/)
+      .map((line) => this.quotedPrintableEncodeLine(Buffer.from(line, 'utf-8')))
+      .join('\r\n');
+  }
+
+  private static quotedPrintableEncodeLine(bytes: Buffer): string {
+    const maxLineLength = 76;
     let result = '';
     let currentLineLength = 0;
-    const maxLineLength = 76;
 
     for (let i = 0; i < bytes.length; i++) {
       const byte = bytes[i] ?? 0;
-      let encoded = '';
+      const isLast = i === bytes.length - 1;
+      const isWhitespace = byte === 32 || byte === 9;
+      const literal = (byte >= 33 && byte <= 126 && byte !== 61) || (isWhitespace && !isLast);
+      const encoded = literal
+        ? String.fromCharCode(byte)
+        : `=${byte.toString(16).toUpperCase().padStart(2, '0')}`;
 
-      // Handle line breaks first
-      if (byte === 13) {
-        // Check if followed by LF
-        if (i + 1 < bytes.length && bytes[i + 1] === 10) {
-          result += '\r\n';
-          currentLineLength = 0;
-          i++; // Skip the LF
-          continue;
-        }
-        // Standalone CR - encode it
-        encoded = '=0D';
-      } else if (byte === 10) {
-        // Standalone LF - convert to CRLF
-        result += '\r\n';
-        currentLineLength = 0;
-        continue;
-      } else if (byte < 32 || byte > 126 || byte === 61) {
-        // Characters that need encoding
-        encoded = `=${byte.toString(16).toUpperCase().padStart(2, '0')}`;
-      } else {
-        encoded = String.fromCharCode(byte);
-      }
-
-      if (currentLineLength + encoded.length > maxLineLength) {
+      // Leave room for the "=" soft break unless this is the final token.
+      const limit = isLast ? maxLineLength : maxLineLength - 1;
+      if (currentLineLength + encoded.length > limit) {
         result += '=\r\n';
         currentLineLength = 0;
       }

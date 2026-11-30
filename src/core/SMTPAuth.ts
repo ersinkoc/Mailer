@@ -93,6 +93,33 @@ export class SMTPAuth {
     );
   }
 
+  /** Throws unless `response` carries the expected reply code. */
+  private expectCode(response: string, expected: number, message: string): void {
+    const code = parseInt(response.slice(0, 3), 10);
+    if (code !== expected) {
+      throw new MailerError(
+        message,
+        ErrorCodes.AUTH_FAILED,
+        isNaN(code) ? undefined : code,
+        response,
+        'Check username and password',
+      );
+    }
+  }
+
+  private wrapAuthError(error: unknown, message: string, solution: string): unknown {
+    if (error instanceof MailerError && error.code !== ErrorCodes.AUTH_FAILED) {
+      return new MailerError(
+        message,
+        ErrorCodes.AUTH_FAILED,
+        error.statusCode,
+        error.response,
+        solution,
+      );
+    }
+    return error;
+  }
+
   private async authPlain(credentials: AuthCredentials): Promise<void> {
     if (!credentials.pass) {
       throw new MailerError('Password required for PLAIN authentication', ErrorCodes.AUTH_FAILED);
@@ -102,18 +129,14 @@ export class SMTPAuth {
     const base64Auth = Buffer.from(authString, 'utf-8').toString('base64');
 
     try {
-      await this.connection.sendCommand(`AUTH PLAIN ${base64Auth}`);
-    } catch (error) {
-      if (error instanceof MailerError) {
-        throw new MailerError(
-          'Authentication failed',
-          ErrorCodes.AUTH_FAILED,
-          error.statusCode,
-          error.response,
-          'Check username and password',
-        );
+      let response = await this.connection.sendCommand(`AUTH PLAIN ${base64Auth}`);
+      if (response.startsWith('334')) {
+        // The server ignored the initial response and asked for it again.
+        response = await this.connection.sendCommand(base64Auth, { sensitive: true });
       }
-      throw error;
+      this.expectCode(response, 235, 'Authentication failed');
+    } catch (error) {
+      throw this.wrapAuthError(error, 'Authentication failed', 'Check username and password');
     }
   }
 
@@ -123,26 +146,18 @@ export class SMTPAuth {
     }
 
     try {
-      await this.connection.sendCommand('AUTH LOGIN');
+      const usernamePrompt = await this.connection.sendCommand('AUTH LOGIN');
+      this.expectCode(usernamePrompt, 334, 'Authentication failed');
 
-      // Server should respond with base64 encoded "Username:"
       const usernameBase64 = Buffer.from(credentials.user, 'utf-8').toString('base64');
-      await this.connection.sendCommand(usernameBase64);
+      const passwordPrompt = await this.connection.sendCommand(usernameBase64, { sensitive: true });
+      this.expectCode(passwordPrompt, 334, 'Authentication failed');
 
-      // Server should respond with base64 encoded "Password:"
       const passwordBase64 = Buffer.from(credentials.pass, 'utf-8').toString('base64');
-      await this.connection.sendCommand(passwordBase64);
+      const result = await this.connection.sendCommand(passwordBase64, { sensitive: true });
+      this.expectCode(result, 235, 'Authentication failed');
     } catch (error) {
-      if (error instanceof MailerError) {
-        throw new MailerError(
-          'Authentication failed',
-          ErrorCodes.AUTH_FAILED,
-          error.statusCode,
-          error.response,
-          'Check username and password',
-        );
-      }
-      throw error;
+      throw this.wrapAuthError(error, 'Authentication failed', 'Check username and password');
     }
   }
 
@@ -156,68 +171,26 @@ export class SMTPAuth {
 
     try {
       const challengeResponse = await this.connection.sendCommand('AUTH CRAM-MD5');
-
-      // Extract challenge from response - handle various server response formats
-      // Try multiple patterns to find the base64-encoded challenge
-      let challenge = '';
-      const trimmedResponse = challengeResponse.trim();
-
-      // Pattern 1: "334 <base64>" or "334 <base64> some text"
-      const match = trimmedResponse.match(/^334\s+(.+)$/);
-      if (match && match[1]) {
-        challenge = match[1].trim();
-      }
-
-      // Pattern 2: Multiline response - find line with base64-like content
-      if (!challenge) {
-        const lines = challengeResponse.split('\n');
-        for (const line of lines) {
-          const trimmedLine = line.trim();
-          // Check if line looks like base64 (contains base64 characters and no status code)
-          // Must be at least 8 characters to be a valid challenge
-          if (
-            trimmedLine &&
-            !/^\d{3}\s/.test(trimmedLine) &&
-            /^[A-Za-z0-9+/=]+$/.test(trimmedLine) &&
-            trimmedLine.length >= 8
-          ) {
-            challenge = trimmedLine;
-            break;
-          }
-        }
-      }
-
-      if (!challenge) {
-        throw new MailerError('Invalid CRAM-MD5 challenge response', ErrorCodes.AUTH_FAILED);
-      }
-
-      try {
-        challenge = Buffer.from(challenge, 'base64').toString('utf-8');
-      } catch {
-        throw new MailerError('Invalid CRAM-MD5 challenge response', ErrorCodes.AUTH_FAILED);
-      }
-
-      // Calculate HMAC-MD5
-      const hmac = createHmac('md5', credentials.pass);
-      hmac.update(challenge);
-      const digest = hmac.digest('hex');
-
-      // Create response
-      const response = `${credentials.user} ${digest}`;
-      const responseBase64 = Buffer.from(response, 'utf-8').toString('base64');
-
-      await this.connection.sendCommand(responseBase64);
-    } catch (error) {
-      if (error instanceof MailerError) {
+      const match = /^334 ([A-Za-z0-9+/=]+)\s*$/.exec(challengeResponse.trim());
+      if (!match?.[1]) {
         throw new MailerError(
-          'Authentication failed',
+          'Invalid CRAM-MD5 challenge response',
           ErrorCodes.AUTH_FAILED,
-          error.statusCode,
-          error.response,
-          'Check username and password',
+          undefined,
+          challengeResponse,
         );
       }
-      throw error;
+
+      const challenge = Buffer.from(match[1], 'base64').toString('utf-8');
+      const digest = createHmac('md5', credentials.pass).update(challenge).digest('hex');
+      const responseBase64 = Buffer.from(`${credentials.user} ${digest}`, 'utf-8').toString(
+        'base64',
+      );
+
+      const result = await this.connection.sendCommand(responseBase64, { sensitive: true });
+      this.expectCode(result, 235, 'Authentication failed');
+    } catch (error) {
+      throw this.wrapAuthError(error, 'Authentication failed', 'Check username and password');
     }
   }
 
@@ -229,46 +202,32 @@ export class SMTPAuth {
       );
     }
 
-    // Build OAuth2 string
     const authString = [
       `user=${credentials.user}`,
       `auth=Bearer ${credentials.accessToken}`,
       '',
       '',
     ].join('\x01');
-
     const base64Auth = Buffer.from(authString, 'utf-8').toString('base64');
+    const solution = 'Check access token validity and scopes';
 
     try {
-      await this.connection.sendCommand(`AUTH XOAUTH2 ${base64Auth}`);
-    } catch (error) {
-      if (error instanceof MailerError && error.statusCode === 334) {
-        // Server is asking for more information, send empty response
-        try {
-          await this.connection.sendCommand('');
-        } catch (retryError) {
-          if (retryError instanceof MailerError) {
-            throw new MailerError(
-              'OAuth2 authentication failed',
-              ErrorCodes.AUTH_FAILED,
-              retryError.statusCode,
-              retryError.response,
-              'Check access token validity and scopes',
-            );
-          }
-          throw retryError;
-        }
-      } else if (error instanceof MailerError) {
+      const response = await this.connection.sendCommand(`AUTH XOAUTH2 ${base64Auth}`);
+      if (response.startsWith('334')) {
+        // RFC 7628: a 334 carries the error details; an empty line ends the
+        // exchange and the server then answers with the final failure.
+        const final = await this.connection.sendCommand('', { sensitive: true });
         throw new MailerError(
           'OAuth2 authentication failed',
           ErrorCodes.AUTH_FAILED,
-          error.statusCode,
-          error.response,
-          'Check access token validity and scopes',
+          parseInt(final.slice(0, 3), 10),
+          `${response}\n${final}`,
+          solution,
         );
-      } else {
-        throw error;
       }
+      this.expectCode(response, 235, 'OAuth2 authentication failed');
+    } catch (error) {
+      throw this.wrapAuthError(error, 'OAuth2 authentication failed', solution);
     }
   }
 }

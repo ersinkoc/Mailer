@@ -60,9 +60,11 @@ describe('SMTPAuth', () => {
       expect(mockConnection.sendCommand.mock.calls).toContainEqual(['AUTH LOGIN']);
       expect(mockConnection.sendCommand.mock.calls).toContainEqual([
         Buffer.from('test', 'utf-8').toString('base64'),
+        { sensitive: true },
       ]);
       expect(mockConnection.sendCommand.mock.calls).toContainEqual([
         Buffer.from('password', 'utf-8').toString('base64'),
+        { sensitive: true },
       ]);
     });
 
@@ -173,9 +175,11 @@ describe('SMTPAuth', () => {
       expect(mockConnection.sendCommand.mock.calls[0]).toEqual(['AUTH LOGIN']);
       expect(mockConnection.sendCommand.mock.calls[1]).toEqual([
         Buffer.from('test@example.com', 'utf-8').toString('base64'),
+        { sensitive: true },
       ]);
       expect(mockConnection.sendCommand.mock.calls[2]).toEqual([
         Buffer.from('secret', 'utf-8').toString('base64'),
+        { sensitive: true },
       ]);
     });
 
@@ -242,7 +246,10 @@ describe('SMTPAuth', () => {
       const expectedResponse = `test@example.com ${expectedDigest}`;
       const expectedBase64 = Buffer.from(expectedResponse, 'utf-8').toString('base64');
 
-      expect(mockConnection.sendCommand.mock.calls).toContainEqual([expectedBase64]);
+      expect(mockConnection.sendCommand.mock.calls).toContainEqual([
+        expectedBase64,
+        { sensitive: true },
+      ]);
     });
 
     it('should throw error if password missing', async () => {
@@ -330,30 +337,16 @@ describe('SMTPAuth', () => {
       });
     });
 
-    it('should handle 334 response and retry', async () => {
-      const error334 = new MailerError('', ErrorCodes.SMTP_ERROR, 334, '334 eyJzdGF0dXMi...');
-      mockConnection.sendCommand
-        .mockRejectedValueOnce(error334)
-        .mockResolvedValueOnce('235 Authentication successful');
-
-      await auth.authenticate({
-        user: 'test@example.com',
-        accessToken: 'ya29.a0AfH6SMBx...',
-      });
-
-      expect(mockConnection.sendCommand.mock.calls).toHaveLength(2);
-      expect(mockConnection.sendCommand.mock.lastCall).toEqual(['']);
-    });
-
-    it('should handle 334 response with retry failure', async () => {
-      const error334 = new MailerError('', ErrorCodes.SMTP_ERROR, 334, '334 eyJzdGF0dXMi...');
+    it('treats a 334 error challenge as a failure and ends the exchange', async () => {
       const retryError = new MailerError(
         'Auth failed',
         ErrorCodes.SMTP_ERROR,
         535,
         '535 5.7.8 Error',
       );
-      mockConnection.sendCommand.mockRejectedValueOnce(error334).mockRejectedValueOnce(retryError);
+      mockConnection.sendCommand
+        .mockResolvedValueOnce('334 eyJzdGF0dXMiOiI0MDEifQ==')
+        .mockRejectedValueOnce(retryError);
 
       await expect(
         auth.authenticate({
@@ -363,14 +356,25 @@ describe('SMTPAuth', () => {
       ).rejects.toMatchObject({
         code: ErrorCodes.AUTH_FAILED,
         message: 'OAuth2 authentication failed',
+        statusCode: 535,
       });
+      expect(mockConnection.sendCommand.mock.lastCall).toEqual(['', { sensitive: true }]);
     });
 
-    it('should handle 334 response with generic retry error', async () => {
-      const error334 = new MailerError('', ErrorCodes.SMTP_ERROR, 334, '334 eyJzdGF0dXMi...');
+    it('still fails when the server accepts the empty line after a 334 challenge', async () => {
+      mockConnection.sendCommand
+        .mockResolvedValueOnce('334 eyJzdGF0dXMiOiI0MDEifQ==')
+        .mockResolvedValueOnce('250 OK');
+
+      await expect(
+        auth.authenticate({ user: 'test@example.com', accessToken: 'token' }),
+      ).rejects.toMatchObject({ code: ErrorCodes.AUTH_FAILED, statusCode: 250 });
+    });
+
+    it('passes through non-SMTP errors after a 334 challenge', async () => {
       const genericError = new Error('Network error');
       mockConnection.sendCommand
-        .mockRejectedValueOnce(error334)
+        .mockResolvedValueOnce('334 eyJzdGF0dXMiOiI0MDEifQ==')
         .mockRejectedValueOnce(genericError);
 
       await expect(

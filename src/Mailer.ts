@@ -78,8 +78,10 @@ export class Mailer extends EventEmitter {
   }
 
   private setupEventForwarding(): void {
+    // Re-emit only when someone listens: an unhandled 'error' event would
+    // crash the process for a failure that is already reported elsewhere.
     this.client.on('error', (error) => {
-      this.emit('error', error);
+      this.emitError(error);
     });
 
     this.client.on('close', () => {
@@ -105,8 +107,14 @@ export class Mailer extends EventEmitter {
 
       return result;
     } catch (error) {
-      this.emit('error', error);
+      this.emitError(error);
       throw error;
+    }
+  }
+
+  private emitError(error: unknown): void {
+    if (this.listenerCount('error') > 0) {
+      this.emit('error', error);
     }
   }
 
@@ -179,12 +187,13 @@ export class Mailer extends EventEmitter {
     field: string,
     addresses: Array<string | { name?: string; address: string }>,
   ): void {
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const emailRegex = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[^\s@<>()[\]\\,;:"]+$/;
 
     for (const addr of addresses) {
       const email = typeof addr === 'string' ? this.extractEmail(addr) : addr.address;
+      const text = typeof addr === 'string' ? addr : `${addr.name ?? ''}${addr.address}`;
 
-      if (!emailRegex.test(email)) {
+      if (typeof email !== 'string' || !emailRegex.test(email) || /[\r\n]/.test(text)) {
         throw new MailerError(
           `Invalid email address in ${field}: ${email}`,
           ErrorCodes.INVALID_RECIPIENT,
@@ -279,8 +288,7 @@ export class Mailer extends EventEmitter {
             plugin.uninstall();
           }
         } catch (error) {
-          this.emit(
-            'error',
+          this.emitError(
             new MailerError(
               `Error uninstalling plugin '${name}': ${(error as Error).message}`,
               ErrorCodes.PLUGIN_ERROR,
@@ -296,7 +304,7 @@ export class Mailer extends EventEmitter {
       this.destroyed = true;
       this.emit('close');
     } catch (error) {
-      this.emit('error', error);
+      this.emitError(error);
       throw error;
     }
   }
@@ -315,8 +323,7 @@ export class Mailer extends EventEmitter {
           await (result as Promise<unknown>);
         }
       } catch (error) {
-        this.emit(
-          'error',
+        this.emitError(
           new MailerError(
             `Error in ${event} event handler: ${(error as Error).message}`,
             ErrorCodes.PLUGIN_ERROR,
@@ -328,12 +335,13 @@ export class Mailer extends EventEmitter {
     await Promise.allSettled(promises);
   }
 
-  // Static factory methods for common configurations
+  // Static factory methods for common configurations (STARTTLS is required).
   public static createGmailClient(user: string, pass: string): Mailer {
     return new Mailer({
       host: 'smtp.gmail.com',
       port: 587,
       secure: false,
+      requireTLS: true,
       auth: {
         user,
         pass,
@@ -346,6 +354,7 @@ export class Mailer extends EventEmitter {
       host: 'smtp.live.com',
       port: 587,
       secure: false,
+      requireTLS: true,
       auth: {
         user,
         pass,
@@ -358,6 +367,7 @@ export class Mailer extends EventEmitter {
       host: 'smtp.mail.yahoo.com',
       port: 587,
       secure: false,
+      requireTLS: true,
       auth: {
         user,
         pass,
@@ -371,6 +381,7 @@ export class Mailer extends EventEmitter {
       host: 'smtp.gmail.com',
       port: 587,
       secure: false,
+      requireTLS: true,
       auth: {
         type: 'xoauth2',
         user,
@@ -384,6 +395,7 @@ export class Mailer extends EventEmitter {
       host: 'smtp.live.com',
       port: 587,
       secure: false,
+      requireTLS: true,
       auth: {
         type: 'xoauth2',
         user,
