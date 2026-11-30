@@ -16,8 +16,12 @@ try {
   const archives = readdirSync(fixture).filter(name => name.endsWith('.tgz'));
   if (archives.length !== 1) throw new Error('Expected one npm package archive.');
   writeFileSync(join(fixture, 'package.json'), '{"private":true}');
+  // npm exports allow-scripts as an environment flag that project installs reject.
+  const installEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+    name.toLowerCase() !== 'npm_config_allow_scripts'
+  ));
   execFileSync(process.execPath, [npm, 'install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund',
-    '--no-package-lock', join(fixture, archives[0])], { cwd: fixture, stdio: 'inherit' });
+    '--no-package-lock', join(fixture, archives[0])], { cwd: fixture, env: installEnv, stdio: 'inherit' });
 
   writeFileSync(join(fixture, 'runtime.mjs'), `
     import { strict as assert } from 'assert';
