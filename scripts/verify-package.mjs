@@ -1,5 +1,5 @@
 import { execFileSync } from 'child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { fileURLToPath } from 'url';
@@ -11,12 +11,13 @@ const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const fixture = mkdtempSync(join(tmpdir(), 'oxog-mailer-package-'));
 
 try {
-  const [{ filename }] = JSON.parse(execFileSync(process.execPath,
-    [npm, 'pack', '--ignore-scripts', '--json', '--pack-destination', fixture],
-    { cwd: root, encoding: 'utf8' }));
+  execFileSync(process.execPath,
+    [npm, 'pack', '--ignore-scripts', '--pack-destination', fixture], { cwd: root });
+  const archives = readdirSync(fixture).filter(name => name.endsWith('.tgz'));
+  if (archives.length !== 1) throw new Error('Expected one npm package archive.');
   writeFileSync(join(fixture, 'package.json'), '{"private":true}');
   execFileSync(process.execPath, [npm, 'install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund',
-    '--no-package-lock', join(fixture, filename)], { cwd: fixture, stdio: 'inherit' });
+    '--no-package-lock', join(fixture, archives[0])], { cwd: fixture, stdio: 'inherit' });
 
   writeFileSync(join(fixture, 'runtime.mjs'), `
     import { strict as assert } from 'assert';
