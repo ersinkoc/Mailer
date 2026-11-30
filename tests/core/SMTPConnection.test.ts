@@ -246,6 +246,24 @@ describe('SMTPConnection', () => {
       expect(mockSocket.write).toHaveBeenCalledWith('NOOP\r\n', 'utf-8', expect.any(Function));
     });
 
+    it('sends the complete DATA frame before waiting for its reply', async () => {
+      mockSocket.write.mockClear();
+      const logged = jest.fn();
+      connection.on('command', logged);
+
+      const response = connection.sendMessageData('Subject: Test\r\n\r\n.First line\nSecond line');
+      expect(mockSocket.write).toHaveBeenCalledTimes(1);
+      expect(mockSocket.write).toHaveBeenCalledWith(
+        'Subject: Test\r\n\r\n..First line\r\nSecond line\r\n.\r\n',
+        'utf-8',
+        expect.any(Function),
+      );
+      expect(logged.mock.calls).toEqual([['DATA (message body omitted)']]);
+
+      mockSocket.emit('data', Buffer.from('250 Queued\r\n'));
+      await expect(response).resolves.toBe('250 Queued');
+    });
+
     it('should handle multiline responses', async () => {
       const commandPromise = connection.sendCommand('HELP');
       

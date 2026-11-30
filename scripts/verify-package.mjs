@@ -1,0 +1,47 @@
+import { execFileSync } from 'child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { fileURLToPath } from 'url';
+
+const npm = process.env.npm_execpath;
+if (!npm) throw new Error('Run with npm run verify:package.');
+const root = fileURLToPath(new URL('../', import.meta.url));
+const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+const fixture = mkdtempSync(join(tmpdir(), 'oxog-mailer-package-'));
+
+try {
+  const [{ filename }] = JSON.parse(execFileSync(process.execPath,
+    [npm, 'pack', '--ignore-scripts', '--json', '--pack-destination', fixture],
+    { cwd: root, encoding: 'utf8' }));
+  writeFileSync(join(fixture, 'package.json'), '{"private":true}');
+  execFileSync(process.execPath, [npm, 'install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund',
+    '--no-package-lock', join(fixture, filename)], { cwd: fixture, stdio: 'inherit' });
+
+  writeFileSync(join(fixture, 'runtime.mjs'), `
+    import { strict as assert } from 'assert';
+    import { createRequire } from 'module';
+    import { Mailer, MailerError, ErrorCodes, SimpleEncoding, VERSION } from '@oxog/mailer';
+    const commonjs = createRequire(import.meta.url)('@oxog/mailer');
+    assert.equal(typeof Mailer, 'function');
+    assert.equal(VERSION, process.argv[2]);
+    for (const [name, value] of Object.entries({ Mailer, MailerError, ErrorCodes, SimpleEncoding, VERSION })) {
+      assert.equal(commonjs[name], value);
+    }
+  `);
+  writeFileSync(join(fixture, 'consumer.mts'), `
+    import { Mailer, type Message } from '@oxog/mailer';
+    export type Email = (mailer: Mailer, message: Message) => ReturnType<Mailer['send']>;
+  `);
+  writeFileSync(join(fixture, 'consumer.cts'), `
+    import mailer = require('@oxog/mailer');
+    export type Email = (client: mailer.Mailer, message: mailer.Message) => ReturnType<mailer.Mailer['send']>;
+  `);
+  execFileSync(process.execPath, ['runtime.mjs', version], { cwd: fixture, stdio: 'inherit' });
+  execFileSync(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '--noEmit', '--strict',
+    '--module', 'NodeNext', '--typeRoots', join(root, 'node_modules/@types'), '--types', 'node',
+    'consumer.mts', 'consumer.cts'], { cwd: fixture, stdio: 'inherit' });
+  process.stdout.write(`Installed @oxog/mailer@${version} passed ESM, CommonJS and NodeNext checks.\n`);
+} finally {
+  rmSync(fixture, { recursive: true, force: true });
+}

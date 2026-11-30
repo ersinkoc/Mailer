@@ -22,10 +22,12 @@ export class SMTPConnection extends EventEmitter {
   private dataBuffer = '';
   private commandQueue: Array<{
     command: string;
+    logCommand: string;
     callback: (error: Error | null, response?: string) => void;
   }> = [];
   private currentCommand: {
     command: string;
+    logCommand: string;
     callback: (error: Error | null, response?: string) => void;
   } | null = null;
   private responseBuffer: string[] = [];
@@ -208,7 +210,7 @@ export class SMTPConnection extends EventEmitter {
       const response = await this.sendCommand(`EHLO ${this.hostname}`);
       this.parseEHLOResponse(response);
       this.state = SMTPState.READY;
-    } catch (error) {
+    } catch {
       await this.sendCommand(`HELO ${this.hostname}`);
       this.state = SMTPState.READY;
     }
@@ -242,6 +244,17 @@ export class SMTPConnection extends EventEmitter {
   }
 
   public sendCommand(command: string): Promise<string> {
+    const logCommand = command.split(' ')[0] === 'AUTH' ? 'AUTH ***' : command;
+    return this.enqueueCommand(command, logCommand);
+  }
+
+  public sendMessageData(data: string): Promise<string> {
+    const body = data.replace(/\r?\n/g, '\r\n').replace(/^\./gm, '..');
+    const terminator = body.endsWith('\r\n') ? '.' : '\r\n.';
+    return this.enqueueCommand(body + terminator, 'DATA (message body omitted)');
+  }
+
+  private enqueueCommand(command: string, logCommand: string): Promise<string> {
     return new Promise((resolve, reject) => {
       if (this.destroyed || !this.socket) {
         reject(new MailerError('Connection destroyed', ErrorCodes.CONNECTION_FAILED));
@@ -250,6 +263,7 @@ export class SMTPConnection extends EventEmitter {
 
       this.commandQueue.push({
         command,
+        logCommand,
         callback: (error, response) => {
           if (error) reject(error);
           else resolve(response || '');
@@ -268,8 +282,7 @@ export class SMTPConnection extends EventEmitter {
     this.currentCommand = this.commandQueue.shift() || null;
     if (!this.currentCommand || !this.socket) return;
 
-    const { command } = this.currentCommand;
-    const logCommand = command.split(' ')[0] === 'AUTH' ? 'AUTH ***' : command;
+    const { command, logCommand } = this.currentCommand;
     this.emit('command', logCommand);
 
     this.socket.write(`${command}\r\n`, 'utf-8', (error) => {

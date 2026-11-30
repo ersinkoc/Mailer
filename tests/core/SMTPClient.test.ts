@@ -30,6 +30,7 @@ describe('SMTPClient', () => {
       getCapabilities: jest.fn().mockReturnValue({ starttls: true }),
       upgradeToTLS: jest.fn().mockResolvedValue(undefined),
       sendCommand: jest.fn().mockResolvedValue('250 OK'),
+      sendMessageData: jest.fn().mockResolvedValue('250 OK'),
       quit: jest.fn().mockResolvedValue(undefined),
       on: jest.fn(),
       isSecure: jest.fn().mockReturnValue(false),
@@ -140,14 +141,13 @@ describe('SMTPClient', () => {
       mockConnection.sendCommand
         .mockResolvedValueOnce('250 Sender OK')
         .mockResolvedValueOnce('250 Recipient OK')
-        .mockResolvedValueOnce('354 Start mail input')
-        .mockResolvedValue('250 OK')
-        .mockResolvedValueOnce('250 Queued as ABC123');
+        .mockResolvedValueOnce('354 Start mail input');
+      mockConnection.sendMessageData.mockResolvedValueOnce('250 queued as ABC123');
 
       const result = await client.send(basicMessage);
 
       expect(result).toEqual({
-        messageId: expect.any(String),
+        messageId: 'ABC123',
         accepted: ['recipient@example.com'],
         rejected: [],
         response: 'Message sent successfully',
@@ -160,7 +160,7 @@ describe('SMTPClient', () => {
       expect(mockConnection.sendCommand).toHaveBeenCalledWith('MAIL FROM:<sender@example.com>');
       expect(mockConnection.sendCommand).toHaveBeenCalledWith('RCPT TO:<recipient@example.com>');
       expect(mockConnection.sendCommand).toHaveBeenCalledWith('DATA');
-      expect(mockConnection.sendCommand).toHaveBeenCalledWith('.');
+      expect(mockConnection.sendMessageData).toHaveBeenCalledTimes(1);
     });
 
     it('should handle multiple recipients', async () => {
@@ -239,7 +239,7 @@ describe('SMTPClient', () => {
 
       await client.send(htmlMessage);
 
-      const dataCall = mockConnection.sendCommand.mock.calls.find(
+      const dataCall = mockConnection.sendMessageData.mock.calls.find(
         call => call[0]?.includes('Content-Type: text/html')
       );
       expect(dataCall).toBeDefined();
@@ -256,7 +256,7 @@ describe('SMTPClient', () => {
 
       await client.send(multipartMessage);
 
-      const dataCall = mockConnection.sendCommand.mock.calls.find(
+      const dataCall = mockConnection.sendMessageData.mock.calls.find(
         call => call[0]?.includes('Content-Type: multipart/alternative')
       );
       expect(dataCall).toBeDefined();
@@ -269,22 +269,6 @@ describe('SMTPClient', () => {
       await client.send(basicMessage);
 
       expect(mockConnection.connect).toHaveBeenCalled();
-    });
-
-    it('should handle dot-stuffing', async () => {
-      const dotMessage: Message = {
-        ...basicMessage,
-        text: '.This line starts with a dot\n..And this one has two',
-      };
-
-      mockConnection.sendCommand.mockResolvedValue('250 OK');
-
-      await client.send(dotMessage);
-
-      const stuffedCalls = mockConnection.sendCommand.mock.calls.filter(
-        call => call[0]?.startsWith('..')
-      );
-      expect(stuffedCalls.length).toBeGreaterThan(0);
     });
 
     it('should include custom headers', async () => {
@@ -300,7 +284,7 @@ describe('SMTPClient', () => {
 
       await client.send(customHeaderMessage);
 
-      const headerCalls = mockConnection.sendCommand.mock.calls.filter(
+      const headerCalls = mockConnection.sendMessageData.mock.calls.filter(
         call => call[0]?.includes('X-Custom-Header: Custom Value')
       );
       expect(headerCalls.length).toBeGreaterThan(0);
@@ -316,7 +300,7 @@ describe('SMTPClient', () => {
 
       await client.send(priorityMessage);
 
-      const priorityCalls = mockConnection.sendCommand.mock.calls.filter(
+      const priorityCalls = mockConnection.sendMessageData.mock.calls.filter(
         call => call[0]?.includes('X-Priority: 1 (Highest)')
       );
       expect(priorityCalls.length).toBeGreaterThan(0);
@@ -349,12 +333,12 @@ describe('SMTPClient', () => {
 
       await client.send(replyMessage);
 
-      const referencesCalls = mockConnection.sendCommand.mock.calls.filter(
+      const referencesCalls = mockConnection.sendMessageData.mock.calls.filter(
         call => call[0]?.includes('References: <ref1@example.com> <ref2@example.com>')
       );
       expect(referencesCalls.length).toBeGreaterThan(0);
 
-      const inReplyToCalls = mockConnection.sendCommand.mock.calls.filter(
+      const inReplyToCalls = mockConnection.sendMessageData.mock.calls.filter(
         call => call[0]?.includes('In-Reply-To: <original@example.com>')
       );
       expect(inReplyToCalls.length).toBeGreaterThan(0);
@@ -380,7 +364,7 @@ describe('SMTPClient', () => {
 
       await client.send(attachmentMessage);
 
-      const contentTypeCalls = mockConnection.sendCommand.mock.calls.filter(
+      const contentTypeCalls = mockConnection.sendMessageData.mock.calls.filter(
         call => call[0]?.includes('Content-Type: multipart/mixed')
       );
       expect(contentTypeCalls.length).toBeGreaterThan(0);
@@ -410,13 +394,13 @@ describe('SMTPClient', () => {
       await client.send(fileAttachmentMessage);
 
       // Check that filenames were included
-      const filenameCalls = mockConnection.sendCommand.mock.calls.filter(
+      const filenameCalls = mockConnection.sendMessageData.mock.calls.filter(
         call => call[0]?.includes('filename=')
       );
       expect(filenameCalls.length).toBeGreaterThan(0);
 
       // Check CID was included
-      const cidCalls = mockConnection.sendCommand.mock.calls.filter(
+      const cidCalls = mockConnection.sendMessageData.mock.calls.filter(
         call => call[0]?.includes('Content-ID: <attachment-1>')
       );
       expect(cidCalls.length).toBeGreaterThan(0);
@@ -467,12 +451,12 @@ describe('SMTPClient', () => {
       await client.send(encodingAttachmentMessage);
 
       // Check that different encodings were used
-      const qpCalls = mockConnection.sendCommand.mock.calls.filter(
+      const qpCalls = mockConnection.sendMessageData.mock.calls.filter(
         call => call[0]?.includes('Content-Transfer-Encoding: quoted-printable')
       );
       expect(qpCalls.length).toBeGreaterThan(0);
 
-      const inlineCalls = mockConnection.sendCommand.mock.calls.filter(
+      const inlineCalls = mockConnection.sendMessageData.mock.calls.filter(
         call => call[0]?.includes('Content-Disposition: inline')
       );
       expect(inlineCalls.length).toBeGreaterThan(0);
@@ -498,12 +482,12 @@ describe('SMTPClient', () => {
       await client.send(multipartAttachmentMessage);
 
       // Should use multipart/mixed with multipart/alternative inside
-      const mixedCalls = mockConnection.sendCommand.mock.calls.filter(
+      const mixedCalls = mockConnection.sendMessageData.mock.calls.filter(
         call => call[0]?.includes('Content-Type: multipart/mixed')
       );
       expect(mixedCalls.length).toBeGreaterThan(0);
 
-      const altCalls = mockConnection.sendCommand.mock.calls.filter(
+      const altCalls = mockConnection.sendMessageData.mock.calls.filter(
         call => call[0]?.includes('Content-Type: multipart/alternative')
       );
       expect(altCalls.length).toBeGreaterThan(0);
@@ -526,7 +510,7 @@ describe('SMTPClient', () => {
 
       await client.send(htmlAttachmentMessage);
 
-      const htmlCalls = mockConnection.sendCommand.mock.calls.filter(
+      const htmlCalls = mockConnection.sendMessageData.mock.calls.filter(
         call => call[0]?.includes('Content-Type: text/html')
       );
       expect(htmlCalls.length).toBeGreaterThan(0);
@@ -561,8 +545,8 @@ describe('SMTPClient', () => {
         .mockResolvedValueOnce('250 Sender OK')
         .mockResolvedValueOnce('250 Recipient 1 OK')  // First recipient accepted
         .mockResolvedValueOnce('250 Recipient 2 OK')  // Second recipient accepted
-        .mockResolvedValueOnce('354 Start mail input')
-        .mockRejectedValueOnce(new Error('Generic error'));  // DATA command fails
+        .mockResolvedValueOnce('354 Start mail input');
+      mockConnection.sendMessageData.mockRejectedValueOnce(new Error('Generic error'));
 
       await expect(client.send(multiRecipientMessage)).rejects.toThrow('Failed to send message: Generic error');
     });

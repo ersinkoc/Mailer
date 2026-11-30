@@ -64,11 +64,7 @@ jobs:
       run: npm run build
 
     - name: Verify build output
-      run: |
-        ls -la dist/
-        test -f dist/index.js || exit 1
-        test -f dist/index.mjs || exit 1
-        test -f dist/index.d.ts || exit 1
+      run: npm run verify:package
 
   publish:
     runs-on: ubuntu-latest

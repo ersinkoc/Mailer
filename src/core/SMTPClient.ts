@@ -128,7 +128,7 @@ export class SMTPClient extends EventEmitter {
         try {
           await this.sendRcptTo(recipient);
           accepted.push(recipient);
-        } catch (error) {
+        } catch {
           rejected.push(recipient);
         }
       }
@@ -258,19 +258,8 @@ export class SMTPClient extends EventEmitter {
     // Start DATA command
     await this.connection.sendCommand('DATA');
 
-    // Build message data
     const messageData = this.buildMessageData(message, _envelope);
-
-    // Send message data with dot-stuffing
-    const lines = messageData.split('\n');
-    for (const line of lines) {
-      // Dot-stuffing: prepend dot if line starts with dot
-      const stuffedLine = line.startsWith('.') ? `.${line}` : line;
-      await this.connection.sendCommand(stuffedLine);
-    }
-
-    // End DATA with single dot
-    const response = await this.connection.sendCommand('.');
+    const response = await this.connection.sendMessageData(messageData);
     this.log('debug', `< ${response}`);
 
     // Extract message ID from response if available
@@ -481,7 +470,7 @@ export class SMTPClient extends EventEmitter {
                 parts[contentDispositionIdx] += `; filename="${filename}"`;
               }
             }
-          } catch (error) {
+          } catch {
             throw new MailerError(
               `Failed to read attachment file: ${attachment.path}`,
               ErrorCodes.INVALID_CONFIG,
@@ -591,7 +580,7 @@ export class SMTPClient extends EventEmitter {
       // Try NOOP command to verify connection
       await this.connection.sendCommand('NOOP');
       return true;
-    } catch (error) {
+    } catch {
       return false;
     }
   }

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1]
+
+### Fixed
+
+- Include working ESM and CommonJS entries and their matching TypeScript declarations in the npm package.
+- Send SMTP message content and the DATA terminator together before waiting for the server's reply.
+- Keep message bodies out of SMTP command diagnostics.
+
 ## [1.1.0] - 2025-12-15
 
 ### Added
