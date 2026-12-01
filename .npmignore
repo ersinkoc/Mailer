@@ -5,9 +5,11 @@ examples/
 docs/
 
 # Configuration files
-.eslintrc.js
+eslint.config.mjs
+eslint.base.mjs
 .prettierrc.json
-jest.config.js
+vitest.config.ts
+tsup.config.ts
 tsconfig.json
 tsconfig.*.json
 .gitignore

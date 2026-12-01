@@ -5,9 +5,9 @@
  */
 import { createHmac } from 'crypto';
 import { readFileSync } from 'fs';
-import { AddressInfo, createServer, Server, Socket } from 'net';
+import { type AddressInfo, createServer, type Server, type Socket } from 'net';
 import { join } from 'path';
-import { createSecureContext, SecureContext, TLSSocket } from 'tls';
+import { createSecureContext, type SecureContext, TLSSocket } from 'tls';
 
 export const TLS_CERT = readFileSync(join(__dirname, '../fixtures/localhost-cert.pem'), 'utf8');
 export const TLS_KEY = readFileSync(join(__dirname, '../fixtures/localhost-key.pem'), 'utf8');

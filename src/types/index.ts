@@ -119,7 +119,7 @@ export interface Plugin {
   uninstall?(): void;
 }
 
-import { SecureVersion } from 'tls';
+import { type SecureVersion } from 'tls';
 
 export interface ConnectionOptions {
   host: string;

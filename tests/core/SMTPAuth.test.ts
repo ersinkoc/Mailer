@@ -1,19 +1,20 @@
+import type { Mocked } from 'vitest';
 import { SMTPAuth } from '../../src/core/SMTPAuth';
-import { SMTPConnection } from '../../src/core/SMTPConnection';
+import { type SMTPConnection } from '../../src/core/SMTPConnection';
 import { MailerError, ErrorCodes } from '../../src/errors/MailerError';
 import { createHmac } from 'crypto';
 
-jest.mock('../../src/core/SMTPConnection');
+vi.mock('../../src/core/SMTPConnection');
 
 describe('SMTPAuth', () => {
   let auth: SMTPAuth;
-  let mockConnection: jest.Mocked<SMTPConnection>;
+  let mockConnection: Mocked<SMTPConnection>;
 
   beforeEach(() => {
     mockConnection = {
-      getCapabilities: jest.fn(),
-      sendCommand: jest.fn(),
-    } as unknown as jest.Mocked<SMTPConnection>;
+      getCapabilities: vi.fn(),
+      sendCommand: vi.fn(),
+    } as unknown as Mocked<SMTPConnection>;
 
     auth = new SMTPAuth(mockConnection);
   });
@@ -477,7 +478,7 @@ describe('SMTPAuth', () => {
 
       // Mock the private selectAuthMethod to return an unexpected value
       const internal = auth as unknown as { selectAuthMethod: () => string };
-      const selectAuthMethodSpy = jest.spyOn(internal, 'selectAuthMethod');
+      const selectAuthMethodSpy = vi.spyOn(internal, 'selectAuthMethod');
       selectAuthMethodSpy.mockReturnValue('unknown-auth-type');
 
       await expect(auth.authenticate({ user: 'test', pass: 'password' })).rejects.toThrow(

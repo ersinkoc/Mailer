@@ -58,7 +58,7 @@ describe('mime helpers', () => {
     expect(formatAddress('Doe, John <a@example.com>')).toBe('"Doe, John" <a@example.com>');
     expect(formatAddress({ name: '', address: 'a@example.com' })).toBe('a@example.com');
     expect(() => formatAddress({ name: 'x\r\nBcc: y', address: 'a@example.com' })).toThrow(
-      expect.objectContaining({ code: ErrorCodes.INVALID_CONFIG }) as unknown as Error,
+      expect.objectContaining({ code: ErrorCodes.INVALID_CONFIG }) as unknown,
     );
   });
 

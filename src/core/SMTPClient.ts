@@ -1,6 +1,13 @@
 import { SMTPConnection, SMTPState } from './SMTPConnection';
 import { SMTPAuth } from './SMTPAuth';
-import { MailerOptions, Message, SendResult, Address, Attachment, PoolOptions } from '../types';
+import {
+  type MailerOptions,
+  type Message,
+  type SendResult,
+  type Address,
+  type Attachment,
+  type PoolOptions,
+} from '../types';
 import { MailerError, ErrorCodes } from '../errors/MailerError';
 import { SimpleEncoding } from '../utils/simple-encoding';
 import {

@@ -4,10 +4,10 @@
  */
 import { Mailer } from '../../src/Mailer';
 import { MailerError, ErrorCodes } from '../../src/errors/MailerError';
-import { MailerOptions, Message } from '../../src/types';
+import { type MailerOptions, type Message } from '../../src/types';
 import {
   FakeSmtpServer,
-  FakeSmtpServerOptions,
+  type FakeSmtpServerOptions,
   TLS_CERT,
   decodeWords,
   header,
@@ -744,7 +744,7 @@ describe('client options and message features', () => {
 
   it('logs through a boolean logger with debug enabled', async () => {
     const server = await startServer();
-    const spy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     try {
       const mailer = createMailer(server, { logger: true, debug: true });
       await mailer.send(message);

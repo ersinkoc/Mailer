@@ -1,8 +1,8 @@
-import { Socket, createConnection, isIP } from 'net';
-import { TLSSocket, ConnectionOptions as TLSConnectOptions, connect as tlsConnect } from 'tls';
+import { type Socket, createConnection, isIP } from 'net';
+import { TLSSocket, type ConnectionOptions as TLSConnectOptions, connect as tlsConnect } from 'tls';
 import { EventEmitter } from 'events';
 import { StringDecoder } from 'string_decoder';
-import { ConnectionOptions, SMTPCapabilities } from '../types';
+import { type ConnectionOptions, type SMTPCapabilities } from '../types';
 import { MailerError, ErrorCodes } from '../errors/MailerError';
 
 export enum SMTPState {

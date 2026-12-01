@@ -1,13 +1,14 @@
+import type { Mock, Mocked } from 'vitest';
 import { Mailer } from '../src/Mailer';
 import { SMTPClient } from '../src/core/SMTPClient';
 import { MailerError, ErrorCodes } from '../src/errors/MailerError';
-import { MailerOptions, Message, Plugin } from '../src/types';
+import { type MailerOptions, type Message, type Plugin } from '../src/types';
 
-jest.mock('../src/core/SMTPClient');
+vi.mock('../src/core/SMTPClient');
 
 describe('Mailer', () => {
   let mailer: Mailer;
-  let mockClient: jest.Mocked<SMTPClient>;
+  let mockClient: Mocked<SMTPClient>;
 
   const validOptions = {
     host: 'smtp.example.com',
@@ -26,16 +27,18 @@ describe('Mailer', () => {
   };
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
 
     mockClient = {
-      send: jest.fn(),
-      verify: jest.fn(),
-      close: jest.fn(),
-      on: jest.fn(),
-    } as unknown as jest.Mocked<SMTPClient>;
+      send: vi.fn(),
+      verify: vi.fn(),
+      close: vi.fn(),
+      on: vi.fn(),
+    } as unknown as Mocked<SMTPClient>;
 
-    (SMTPClient as unknown as jest.Mock).mockImplementation(() => mockClient);
+    (SMTPClient as unknown as Mock).mockImplementation(function () {
+      return mockClient;
+    });
 
     mailer = new Mailer(validOptions);
   });
@@ -356,8 +359,8 @@ describe('Mailer', () => {
     });
 
     it('should emit beforeSend and afterSend events', async () => {
-      const beforeSendSpy = jest.fn();
-      const afterSendSpy = jest.fn();
+      const beforeSendSpy = vi.fn();
+      const afterSendSpy = vi.fn();
 
       mailer.on('beforeSend', beforeSendSpy);
       mailer.on('afterSend', afterSendSpy);
@@ -369,7 +372,7 @@ describe('Mailer', () => {
     });
 
     it('should emit error events', async () => {
-      const errorSpy = jest.fn();
+      const errorSpy = vi.fn();
       const error = new Error('Send failed');
 
       mailer.on('error', errorSpy);
@@ -419,8 +422,8 @@ describe('Mailer', () => {
     const mockPlugin = {
       name: 'test-plugin',
       version: '1.0.0',
-      install: jest.fn(),
-      uninstall: jest.fn(),
+      install: vi.fn(),
+      uninstall: vi.fn(),
     } satisfies Plugin;
 
     it('should install plugin', () => {
@@ -456,7 +459,7 @@ describe('Mailer', () => {
     it('should handle plugin install error', () => {
       const errorPlugin: Plugin = {
         name: 'error-plugin',
-        install: jest.fn().mockImplementation(() => {
+        install: vi.fn().mockImplementation(() => {
           throw new Error('Install failed');
         }),
       };
@@ -483,8 +486,8 @@ describe('Mailer', () => {
     it('should handle plugin uninstall error', () => {
       const errorPlugin: Plugin = {
         name: 'error-plugin',
-        install: jest.fn(),
-        uninstall: jest.fn().mockImplementation(() => {
+        install: vi.fn(),
+        uninstall: vi.fn().mockImplementation(() => {
           throw new Error('Uninstall failed');
         }),
       };
@@ -500,7 +503,7 @@ describe('Mailer', () => {
     it('should handle plugin without uninstall method', () => {
       const simplePlugin: Plugin = {
         name: 'simple-plugin',
-        install: jest.fn(),
+        install: vi.fn(),
       };
 
       mailer.use(simplePlugin);
@@ -510,8 +513,8 @@ describe('Mailer', () => {
     });
 
     it('should list installed plugins', () => {
-      const plugin1: Plugin = { name: 'plugin1', install: jest.fn() };
-      const plugin2: Plugin = { name: 'plugin2', install: jest.fn() };
+      const plugin1: Plugin = { name: 'plugin1', install: vi.fn() };
+      const plugin2: Plugin = { name: 'plugin2', install: vi.fn() };
 
       mailer.use(plugin1).use(plugin2);
 
@@ -530,8 +533,8 @@ describe('Mailer', () => {
     it('should uninstall plugins on close', async () => {
       const mockPlugin = {
         name: 'test-plugin',
-        install: jest.fn(),
-        uninstall: jest.fn(),
+        install: vi.fn(),
+        uninstall: vi.fn(),
       } satisfies Plugin;
 
       mailer.use(mockPlugin);
@@ -542,11 +545,11 @@ describe('Mailer', () => {
     });
 
     it('should handle plugin uninstall errors during close', async () => {
-      const errorSpy = jest.fn();
+      const errorSpy = vi.fn();
       const errorPlugin: Plugin = {
         name: 'error-plugin',
-        install: jest.fn(),
-        uninstall: jest.fn().mockImplementation(() => {
+        install: vi.fn(),
+        uninstall: vi.fn().mockImplementation(() => {
           throw new Error('Uninstall failed');
         }),
       };
@@ -564,7 +567,7 @@ describe('Mailer', () => {
     });
 
     it('should emit close event', async () => {
-      const closeSpy = jest.fn();
+      const closeSpy = vi.fn();
       mailer.on('close', closeSpy);
 
       await mailer.close();
@@ -578,7 +581,7 @@ describe('Mailer', () => {
     });
 
     it('should handle and emit client close errors', async () => {
-      const errorSpy = jest.fn();
+      const errorSpy = vi.fn();
       const closeError = new Error('Failed to close connection');
 
       mailer.on('error', errorSpy);
@@ -591,7 +594,7 @@ describe('Mailer', () => {
 
   describe('event forwarding', () => {
     it('should forward client errors', () => {
-      const errorSpy = jest.fn();
+      const errorSpy = vi.fn();
       mailer.on('error', errorSpy);
 
       const error = new Error('Client error');
@@ -602,7 +605,7 @@ describe('Mailer', () => {
     });
 
     it('should forward client close events', () => {
-      const closeSpy = jest.fn();
+      const closeSpy = vi.fn();
       mailer.on('close', closeSpy);
 
       const closeHandler = mockClient.on.mock.calls.find((call) => call[0] === 'close')?.[1];
@@ -718,7 +721,7 @@ describe('Mailer', () => {
     });
 
     it('should handle event listener errors', async () => {
-      const errorSpy = jest.fn();
+      const errorSpy = vi.fn();
       mailer.on('error', errorSpy);
 
       mailer.on('beforeSend', () => {

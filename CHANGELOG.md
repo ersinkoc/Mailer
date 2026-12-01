@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The package is now `"type": "module"` and is built with tsup into one bundled file per
+  format: `dist/index.js` (ESM) with `dist/index.d.ts`, and `dist/index.cjs` (CommonJS)
+  with `dist/index.d.cts`. `import` and `require()` of `@oxog/mailer` (and
+  `@oxog/mailer/package.json`) work as before and expose the same exports and types.
+  The syntax level stays ES2020.
+- `main` is now `./dist/index.cjs`, `module` `./dist/index.js` and `types` `./dist/index.d.cts`.
+  The previous per-module files (`dist/Mailer.js`, `dist/core/*`, `dist/errors/*`, ...),
+  `dist/index.mjs` / `dist/index.d.mts` and the declaration maps are no longer shipped; none
+  of them was reachable through the `exports` map.
+- ESM is a real build instead of a wrapper around the CommonJS files, so an application that
+  loads the package both with `import` and with `require()` gets two copies: an error thrown
+  by one copy is not `instanceof MailerError` from the other. Check `error.code` (or
+  `error.name === 'MailerError'`) when mixing module systems.
+- `VERSION` is inlined at build time instead of reading `package.json` at runtime (same value).
+- `engines.node` is `>=18` (was `>=14.0.0`); CI already tested Node 18 and later only.
+- Declares `"sideEffects": false`, so bundlers can drop unused exports.
+
+### Internal
+
+- Tooling: adopted oxog-standard. Tests run on vitest 4 instead of jest (same tests and
+  coverage thresholds); lint is ESLint 10 with typescript-eslint recommended-type-checked;
+  managed CI, Trusted Publishing release workflow and packed-archive checks (publint, Are
+  The Types Wrong, consumer type fixtures in `tests/package`).
+
 ## [1.2.1] - 2026-12-01
 
 ### Fixed

@@ -2,7 +2,7 @@
  * Header helpers: CR/LF injection checks, RFC 2047 encoded-words, RFC 2231
  * parameters, address formatting and RFC 5322 folding.
  */
-import { Address } from '../types';
+import { type Address } from '../types';
 import { MailerError, ErrorCodes } from '../errors/MailerError';
 
 /** Printable US-ASCII plus space and tab: safe to put in a header as-is. */

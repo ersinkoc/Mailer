@@ -286,7 +286,7 @@ npm run format
 
 ## Requirements
 
-- Node.js 14.0.0 or higher (CI tests Node.js 18, 20, 22 and 24)
+- Node.js 18 or higher (CI tests Node.js 18 through 26)
 - TypeScript 5.0+ (for development)
 
 ## License

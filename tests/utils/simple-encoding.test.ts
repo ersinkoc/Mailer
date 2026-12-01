@@ -189,7 +189,7 @@ describe('SimpleEncoding', () => {
 
     it('should handle null regex match fallback', () => {
       // Test the || [] fallback on line 106
-      const match = jest.spyOn(String.prototype, 'match').mockReturnValueOnce(null);
+      const match = vi.spyOn(String.prototype, 'match').mockReturnValueOnce(null);
       try {
         expect(SimpleEncoding.selectBestEncoding('test text')).toBe('7bit');
       } finally {

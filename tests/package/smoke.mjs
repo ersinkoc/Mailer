@@ -10,14 +10,12 @@ const commonjs = require('@oxog/mailer');
 const { version } = JSON.parse(readFileSync(require.resolve('@oxog/mailer/package.json'), 'utf8'));
 
 assert.equal(VERSION, version);
-for (const [name, value] of Object.entries({
-  Mailer,
-  MailerError,
-  ErrorCodes,
-  SimpleEncoding,
-  VERSION,
-})) {
-  assert.equal(commonjs[name], value, `${name} differs between ESM and CommonJS`);
+// ESM and CommonJS are separate builds with the same exports (classes are separate copies).
+assert.deepEqual(Object.keys(commonjs).sort(), ['ErrorCodes', 'Mailer', 'MailerError', 'SimpleEncoding', 'VERSION']);
+assert.deepEqual(commonjs.ErrorCodes, ErrorCodes);
+assert.equal(commonjs.VERSION, VERSION);
+for (const [name, value] of Object.entries({ Mailer, MailerError, SimpleEncoding })) {
+  assert.equal(commonjs[name].name, value.name, `${name} is named differently in ESM and CommonJS`);
 }
 
 // A minimal SMTP server on 127.0.0.1: deliver one message end to end.

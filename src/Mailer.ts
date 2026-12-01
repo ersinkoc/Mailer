@@ -1,6 +1,6 @@
 import { EventEmitter } from 'events';
 import { SMTPClient } from './core/SMTPClient';
-import { MailerOptions, Message, SendResult, Plugin } from './types';
+import { type MailerOptions, type Message, type SendResult, type Plugin } from './types';
 import { MailerError, ErrorCodes } from './errors/MailerError';
 
 export class Mailer extends EventEmitter {

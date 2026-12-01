@@ -1,16 +1,17 @@
+import type { Mock, Mocked } from 'vitest';
 import { SMTPClient } from '../../src/core/SMTPClient';
 import { SMTPConnection, SMTPState } from '../../src/core/SMTPConnection';
 import { SMTPAuth } from '../../src/core/SMTPAuth';
 import { MailerError, ErrorCodes } from '../../src/errors/MailerError';
-import { Message } from '../../src/types';
+import { type Message } from '../../src/types';
 
-jest.mock('../../src/core/SMTPConnection');
-jest.mock('../../src/core/SMTPAuth');
+vi.mock('../../src/core/SMTPConnection');
+vi.mock('../../src/core/SMTPAuth');
 
 describe('SMTPClient', () => {
   let client: SMTPClient;
-  let mockConnection: jest.Mocked<SMTPConnection>;
-  let mockAuth: jest.Mocked<SMTPAuth>;
+  let mockConnection: Mocked<SMTPConnection>;
+  let mockAuth: Mocked<SMTPAuth>;
 
   const defaultOptions = {
     host: 'smtp.example.com',
@@ -22,34 +23,38 @@ describe('SMTPClient', () => {
   };
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
 
     mockConnection = {
-      connect: jest.fn().mockResolvedValue(undefined),
-      getState: jest.fn().mockReturnValue(SMTPState.READY),
-      getCapabilities: jest.fn().mockReturnValue({ starttls: true }),
-      upgradeToTLS: jest.fn().mockResolvedValue(undefined),
-      sendCommand: jest.fn().mockResolvedValue('250 OK'),
-      sendMessageData: jest.fn().mockResolvedValue('250 OK'),
-      quit: jest.fn().mockResolvedValue(undefined),
-      on: jest.fn(),
-      isSecure: jest.fn().mockReturnValue(false),
-    } as unknown as jest.Mocked<SMTPConnection>;
+      connect: vi.fn().mockResolvedValue(undefined),
+      getState: vi.fn().mockReturnValue(SMTPState.READY),
+      getCapabilities: vi.fn().mockReturnValue({ starttls: true }),
+      upgradeToTLS: vi.fn().mockResolvedValue(undefined),
+      sendCommand: vi.fn().mockResolvedValue('250 OK'),
+      sendMessageData: vi.fn().mockResolvedValue('250 OK'),
+      quit: vi.fn().mockResolvedValue(undefined),
+      on: vi.fn(),
+      isSecure: vi.fn().mockReturnValue(false),
+    } as unknown as Mocked<SMTPConnection>;
 
     mockAuth = {
-      authenticate: jest.fn().mockResolvedValue(undefined),
-    } as unknown as jest.Mocked<SMTPAuth>;
+      authenticate: vi.fn().mockResolvedValue(undefined),
+    } as unknown as Mocked<SMTPAuth>;
 
-    (SMTPConnection as unknown as jest.Mock).mockImplementation(() => mockConnection);
-    (SMTPAuth as jest.Mock).mockImplementation(() => mockAuth);
+    (SMTPConnection as unknown as Mock).mockImplementation(function () {
+      return mockConnection;
+    });
+    (SMTPAuth as Mock).mockImplementation(function () {
+      return mockAuth;
+    });
 
     client = new SMTPClient(defaultOptions);
   });
 
   afterEach(() => {
-    jest.clearAllMocks();
-    jest.clearAllTimers();
-    jest.useRealTimers();
+    vi.clearAllMocks();
+    vi.clearAllTimers();
+    vi.useRealTimers();
   });
 
   describe('constructor', () => {
@@ -149,7 +154,7 @@ describe('SMTPClient', () => {
       const result = await client.send(basicMessage);
 
       expect(result).toEqual({
-        messageId: expect.stringMatching(/^\d+\.[0-9a-f]{24}@localhost$/) as unknown as string,
+        messageId: expect.stringMatching(/^\d+\.[0-9a-f]{24}@localhost$/),
         accepted: ['recipient@example.com'],
         rejected: [],
         response: '250 queued as ABC123',
@@ -609,7 +614,7 @@ describe('SMTPClient', () => {
       const internal = client as unknown as {
         createEnvelope: (message: Message) => { from: string; to: string[] };
       };
-      jest.spyOn(internal, 'createEnvelope').mockReturnValue({
+      vi.spyOn(internal, 'createEnvelope').mockReturnValue({
         from: 'sender@example.com',
         to: [], // Empty array will skip the loop but still check accepted.length
       });
@@ -662,7 +667,7 @@ describe('SMTPClient', () => {
 
   describe('error handling', () => {
     it('should emit connection errors', async () => {
-      const errorHandler = jest.fn();
+      const errorHandler = vi.fn();
       client.on('error', errorHandler);
 
       await client.connect();
@@ -678,7 +683,7 @@ describe('SMTPClient', () => {
     });
 
     it('should emit close events', async () => {
-      const closeHandler = jest.fn();
+      const closeHandler = vi.fn();
       client.on('close', closeHandler);
 
       await client.connect();
@@ -695,7 +700,7 @@ describe('SMTPClient', () => {
 
   describe('logging', () => {
     it('should log debug messages when debug enabled', () => {
-      const logSpy = jest.spyOn(console, 'log').mockImplementation();
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 
       // Create a new client with debug enabled and logger set to true
       const debugClient = new SMTPClient({
@@ -714,7 +719,7 @@ describe('SMTPClient', () => {
     });
 
     it('should log commands when debug enabled', async () => {
-      const logSpy = jest.spyOn(console, 'log').mockImplementation();
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 
       // Create a new client with debug enabled
       const debugClient = new SMTPClient({
@@ -742,10 +747,10 @@ describe('SMTPClient', () => {
 
     it('should use custom logger if provided', async () => {
       const mockLogger = {
-        debug: jest.fn(),
-        info: jest.fn(),
-        warn: jest.fn(),
-        error: jest.fn(),
+        debug: vi.fn(),
+        info: vi.fn(),
+        warn: vi.fn(),
+        error: vi.fn(),
       };
 
       const loggerClient = new SMTPClient({ ...defaultOptions, logger: mockLogger });

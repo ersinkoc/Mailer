@@ -1,5 +1,5 @@
 import { createHmac } from 'crypto';
-import { SMTPConnection } from './SMTPConnection';
+import { type SMTPConnection } from './SMTPConnection';
 import { MailerError, ErrorCodes } from '../errors/MailerError';
 
 export interface AuthCredentials {

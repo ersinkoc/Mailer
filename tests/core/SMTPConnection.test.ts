@@ -1,10 +1,10 @@
-import { createServer, Server, Socket } from 'net';
+import { createServer, type Server, type Socket } from 'net';
 import { SMTPConnection, SMTPState } from '../../src/core/SMTPConnection';
 import { MailerError, ErrorCodes } from '../../src/errors/MailerError';
-import { ConnectionOptions } from '../../src/types';
+import { type ConnectionOptions } from '../../src/types';
 import {
   FakeSmtpServer,
-  FakeSmtpServerOptions,
+  type FakeSmtpServerOptions,
   TLS_CERT,
   within,
 } from '../helpers/fake-smtp-server';
