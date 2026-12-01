@@ -1,3 +1,6 @@
+// Type-only import: erased at runtime, so there is no circular module dependency.
+import type { Mailer } from '../Mailer';
+
 export interface Address {
   name?: string;
   address: string;
@@ -108,10 +111,6 @@ export interface Logger {
   warn(message: string, ...args: unknown[]): void;
   error(message: string, ...args: unknown[]): void;
 }
-
-// Forward declaration to avoid circular dependency
-// eslint-disable-next-line @typescript-eslint/no-extraneous-class
-export declare class Mailer {}
 
 export interface Plugin {
   name: string;

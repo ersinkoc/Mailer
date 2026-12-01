@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-01
+
+### Fixed
+
+- `Plugin.install(mailer)` was typed with an empty forward-declared `Mailer` class, so a
+  plugin written against the exported `Plugin` type could not call `mailer.on()`,
+  `mailer.send()` or any other method without a cast. It now receives the real `Mailer` type.
+
 ## [1.2.0] - 2026-11-30
 
 This release includes the unpublished 1.1.1 changes. 1.1.0 on npm could not be

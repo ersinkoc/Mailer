@@ -431,6 +431,21 @@ describe('Mailer', () => {
       expect(mailer.getInstalledPlugins()).toContain('test-plugin');
     });
 
+    it('types install(mailer) as the real Mailer so plugins can use its API', () => {
+      const seen: string[] = [];
+      const typed: Plugin = {
+        name: 'typed-plugin',
+        install(m) {
+          // Before 1.2.1 `m` was an empty forward-declared class: these calls did not type-check.
+          m.on('beforeSend', () => seen.push('beforeSend'));
+          seen.push(typeof m.send);
+        },
+      };
+
+      mailer.use(typed);
+      expect(seen).toEqual(['function']);
+    });
+
     it('should not install duplicate plugin', () => {
       mailer.use(mockPlugin);
 
