@@ -319,9 +319,10 @@ describe('TLS', () => {
   it('delivers over implicit TLS when the certificate is trusted through tls.ca', async () => {
     const server = await startServer({ implicitTls: true });
     const mailer = createMailer(server, {
-      host: 'localhost',
+      // 127.0.0.1 (where the fake server listens): Node 18 resolves localhost to ::1 first
+      host: '127.0.0.1',
       secure: true,
-      tls: { ca: TLS_CERT },
+      tls: { ca: TLS_CERT, servername: 'localhost' },
     });
 
     await within(mailer.send(message), 4000);
@@ -348,8 +349,9 @@ describe('TLS', () => {
       users: { user: 'secret' },
     });
     const mailer = createMailer(server, {
-      host: 'localhost',
-      tls: { ca: TLS_CERT },
+      // 127.0.0.1 (where the fake server listens): Node 18 resolves localhost to ::1 first
+      host: '127.0.0.1',
+      tls: { ca: TLS_CERT, servername: 'localhost' },
       auth: { user: 'user', pass: 'secret' },
     });
 
@@ -365,8 +367,9 @@ describe('TLS', () => {
   it('keeps a STARTTLS connection alive while it is active beyond socketTimeout', async () => {
     const server = await startServer({ extensions: ['STARTTLS'] });
     const mailer = createMailer(server, {
-      host: 'localhost',
-      tls: { ca: TLS_CERT },
+      // 127.0.0.1 (where the fake server listens): Node 18 resolves localhost to ::1 first
+      host: '127.0.0.1',
+      tls: { ca: TLS_CERT, servername: 'localhost' },
       socketTimeout: 300,
     });
 

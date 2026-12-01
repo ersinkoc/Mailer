@@ -378,7 +378,7 @@ describe('SMTPConnection', () => {
     it('upgrades, re-runs EHLO and replaces the capabilities', async () => {
       const { server, connection } = await connected(
         { extensions: ['STARTTLS', 'SIZE 10'], secureExtensions: ['AUTH PLAIN'] },
-        { host: 'localhost', tls: { ca: TLS_CERT } },
+        { host: '127.0.0.1', tls: { ca: TLS_CERT, servername: 'localhost' } },
       );
 
       await within(connection.upgradeToTLS(), 3000);
