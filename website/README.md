@@ -37,7 +37,6 @@ The site is configured to use `mailer.oxog.dev` as a custom domain via the `CNAM
 website/
 ├── index.html          # Main documentation page
 ├── CNAME              # Custom domain configuration
-├── .nojekyll          # Disable Jekyll processing
 └── README.md          # This file
 ```
 

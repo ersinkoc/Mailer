@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>@oxog/mailer - Zero-Dependency SMTP Mailer for Node.js</title>
-    <meta name="description" content="A zero-dependency email sending library for Node.js with full SMTP protocol implementation. TypeScript-first, modern API, and 100% test coverage.">
+    <meta name="description" content="A zero-dependency email sending library for Node.js with full SMTP protocol implementation. TypeScript types included, CommonJS and ES modules, promise-based API.">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📧</text></svg>">
     <script src="https://cdn.tailwindcss.com"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
@@ -29,7 +29,7 @@
                     <div class="text-2xl">📧</div>
                     <div>
                         <h1 class="text-xl font-bold">@oxog/mailer</h1>
-                        <p class="text-xs text-gray-500 dark:text-gray-400">v1.1.0</p>
+                        <p class="text-xs text-gray-500 dark:text-gray-400">v1.2.0</p>
                     </div>
                 </div>
 
@@ -101,7 +101,7 @@
                         <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
                             <path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
                         </svg>
-                        <span>100% Test Coverage</span>
+                        <span>CommonJS + ESM</span>
                     </div>
                 </div>
             </div>
@@ -120,37 +120,37 @@
                 <div class="bg-gray-50 dark:bg-gray-700 p-8 rounded-xl">
                     <div class="text-3xl mb-4">🔒</div>
                     <h3 class="text-xl font-semibold mb-3">Zero Dependencies</h3>
-                    <p class="text-gray-600 dark:text-gray-300">No external packages. Everything implemented from scratch using only Node.js built-in modules for maximum security and reliability.</p>
+                    <p class="text-gray-600 dark:text-gray-300">No runtime dependencies. SMTP, MIME and authentication are implemented with Node.js built-in modules only (<code>net</code>, <code>tls</code>, <code>crypto</code>).</p>
                 </div>
 
                 <div class="bg-gray-50 dark:bg-gray-700 p-8 rounded-xl">
                     <div class="text-3xl mb-4">📘</div>
                     <h3 class="text-xl font-semibold mb-3">TypeScript First</h3>
-                    <p class="text-gray-600 dark:text-gray-300">Complete TypeScript support with strict typing. Full IntelliSense and type safety out of the box.</p>
+                    <p class="text-gray-600 dark:text-gray-300">Written in TypeScript and ships its own declarations for both <code>import</code> and <code>require()</code>.</p>
                 </div>
 
                 <div class="bg-gray-50 dark:bg-gray-700 p-8 rounded-xl">
                     <div class="text-3xl mb-4">🚀</div>
                     <h3 class="text-xl font-semibold mb-3">Modern API</h3>
-                    <p class="text-gray-600 dark:text-gray-300">Clean, intuitive API with Promise-based async/await support. No callbacks, just modern JavaScript.</p>
+                    <p class="text-gray-600 dark:text-gray-300">Promise-based API for async/await. Concurrent <code>send()</code> calls are queued safely on the connection.</p>
                 </div>
 
                 <div class="bg-gray-50 dark:bg-gray-700 p-8 rounded-xl">
                     <div class="text-3xl mb-4">⚡</div>
-                    <h3 class="text-xl font-semibold mb-3">High Performance</h3>
-                    <p class="text-gray-600 dark:text-gray-300">Connection pooling, rate limiting, and efficient resource management for high-throughput applications.</p>
+                    <h3 class="text-xl font-semibold mb-3">Pooling &amp; Rate Limiting</h3>
+                    <p class="text-gray-600 dark:text-gray-300">Optional connection pool (<code>pool</code>, <code>maxConnections</code>, <code>maxMessages</code>) and a messages-per-second <code>rateLimit</code>.</p>
                 </div>
 
                 <div class="bg-gray-50 dark:bg-gray-700 p-8 rounded-xl">
                     <div class="text-3xl mb-4">🔐</div>
-                    <h3 class="text-xl font-semibold mb-3">Security First</h3>
-                    <p class="text-gray-600 dark:text-gray-300">STARTTLS support, multiple authentication methods (PLAIN, LOGIN, CRAM-MD5, OAuth2).</p>
+                    <h3 class="text-xl font-semibold mb-3">TLS &amp; Authentication</h3>
+                    <p class="text-gray-600 dark:text-gray-300">Implicit TLS and STARTTLS with certificate verification on by default; <code>requireTLS</code> refuses plain-text sessions. PLAIN, LOGIN, CRAM-MD5 and XOAUTH2. CR/LF in headers is rejected before sending.</p>
                 </div>
 
                 <div class="bg-gray-50 dark:bg-gray-700 p-8 rounded-xl">
                     <div class="text-3xl mb-4">🧩</div>
                     <h3 class="text-xl font-semibold mb-3">Extensible</h3>
-                    <p class="text-gray-600 dark:text-gray-300">Plugin system with event-driven architecture. Customize and extend functionality as needed.</p>
+                    <p class="text-gray-600 dark:text-gray-300">Small plugin system on top of <code>beforeSend</code> / <code>afterSend</code> events.</p>
                 </div>
             </div>
         </div>
@@ -161,7 +161,7 @@
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div class="text-center mb-16">
                 <h2 class="text-4xl font-bold mb-4">Getting Started</h2>
-                <p class="text-xl text-gray-600 dark:text-gray-300">Send your first email in under 60 seconds</p>
+                <p class="text-xl text-gray-600 dark:text-gray-300">Install, point it at your SMTP server, send</p>
             </div>
 
             <div class="grid lg:grid-cols-2 gap-12 items-start">
@@ -170,6 +170,7 @@
                     <div class="code-block rounded-lg p-6 text-green-400 font-mono text-sm overflow-x-auto">
                         <pre>npm install @oxog/mailer</pre>
                     </div>
+                    <p class="text-gray-600 dark:text-gray-300 mt-4">Works with <code>import { Mailer } from '@oxog/mailer'</code> and <code>const { Mailer } = require('@oxog/mailer')</code>. Tested on Node.js 18 to 24.</p>
 
                     <h3 class="text-2xl font-semibold mb-6 mt-12">Basic Usage</h3>
                     <div class="code-block rounded-lg p-6 text-sm font-mono overflow-x-auto">
@@ -178,7 +179,8 @@
 <span class="text-purple-400">const</span> mailer = <span class="text-purple-400">new</span> Mailer({
   host: <span class="text-green-400">'smtp.gmail.com'</span>,
   port: <span class="text-orange-400">587</span>,
-  secure: <span class="text-orange-400">false</span>,
+  secure: <span class="text-orange-400">false</span>,      <span class="text-gray-500">// STARTTLS on port 587</span>
+  requireTLS: <span class="text-orange-400">true</span>,   <span class="text-gray-500">// fail instead of sending in plain text</span>
   auth: {
     user: <span class="text-green-400">'your-email@gmail.com'</span>,
     pass: <span class="text-green-400">'your-app-password'</span>,
@@ -191,19 +193,22 @@
     to: <span class="text-green-400">'recipient@example.com'</span>,
     subject: <span class="text-green-400">'Hello from @oxog/mailer!'</span>,
     text: <span class="text-green-400">'This is a test email.'</span>,
-    html: <span class="text-green-400">'<h1>Hello!</h1><p>This is a test email.</p>'</span>,
+    html: <span class="text-green-400">'&lt;h1&gt;Hello!&lt;/h1&gt;&lt;p&gt;This is a test email.&lt;/p&gt;'</span>,
   });
 
   console.log(<span class="text-green-400">'Email sent:'</span>, result.messageId);
+  console.log(result.accepted, result.response); <span class="text-gray-500">// e.g. '250 2.0.0 Ok: queued as ...'</span>
+
+  <span class="text-purple-400">await</span> mailer.close();
 }
 
-sendEmail();</pre>
+sendEmail().catch(console.error);</pre>
                     </div>
                 </div>
 
                 <div>
                     <h3 class="text-2xl font-semibold mb-6">Factory Methods</h3>
-                    <p class="text-gray-600 dark:text-gray-300 mb-6">Quick setup for popular email providers:</p>
+                    <p class="text-gray-600 dark:text-gray-300 mb-6">Quick setup for popular email providers (port 587 with STARTTLS and <code>requireTLS: true</code>). Also available: <code>createYahooClient</code> and <code>createOutlookOAuth2Client</code>.</p>
 
                     <div class="space-y-6">
                         <div>
@@ -295,14 +300,16 @@ sendEmail();</pre>
                 <div class="bg-gray-50 dark:bg-gray-700 rounded-xl p-8">
                     <h3 class="text-xl font-semibold mb-4">Using Plugins</h3>
                     <div class="code-block rounded-lg p-4 text-sm font-mono overflow-x-auto">
-<pre class="text-gray-300"><span class="text-purple-400">const</span> loggerPlugin = {
+<pre class="text-gray-300"><span class="text-purple-400">import type</span> { Mailer, Plugin, Message, SendResult } <span class="text-purple-400">from</span> <span class="text-green-400">'@oxog/mailer'</span>;
+
+<span class="text-purple-400">const</span> loggerPlugin: Plugin = {
   name: <span class="text-green-400">'logger'</span>,
-  install(mailer) {
-    mailer.on(<span class="text-green-400">'beforeSend'</span>, (message) => {
+  install(mailer: Mailer) {
+    mailer.on(<span class="text-green-400">'beforeSend'</span>, (message: Message) =&gt; {
       console.log(<span class="text-green-400">'Sending:'</span>, message.subject);
     });
 
-    mailer.on(<span class="text-green-400">'afterSend'</span>, (result) => {
+    mailer.on(<span class="text-green-400">'afterSend'</span>, (result: SendResult) =&gt; {
       console.log(<span class="text-green-400">'Sent:'</span>, result.messageId);
     });
   }
@@ -316,12 +323,18 @@ mailer.use(loggerPlugin);</pre>
                 <div class="bg-gray-50 dark:bg-gray-700 rounded-xl p-8">
                     <h3 class="text-xl font-semibold mb-4">Error Handling</h3>
                     <div class="code-block rounded-lg p-4 text-sm font-mono overflow-x-auto">
-<pre class="text-gray-300"><span class="text-purple-400">try</span> {
+<pre class="text-gray-300"><span class="text-purple-400">import</span> { MailerError, ErrorCodes } <span class="text-purple-400">from</span> <span class="text-green-400">'@oxog/mailer'</span>;
+
+<span class="text-purple-400">try</span> {
   <span class="text-purple-400">await</span> mailer.send(message);
 } <span class="text-purple-400">catch</span> (error) {
   <span class="text-purple-400">if</span> (error <span class="text-purple-400">instanceof</span> MailerError) {
     console.error(<span class="text-green-400">'Error:'</span>, error.code, error.message);
+    console.error(<span class="text-green-400">'SMTP reply:'</span>, error.statusCode, error.response);
     console.error(<span class="text-green-400">'Solution:'</span>, error.solution);
+    <span class="text-purple-400">if</span> (error.code === ErrorCodes.AUTH_FAILED) {
+      <span class="text-gray-500">// 'EAUTH': check credentials / app password</span>
+    }
   }
 }</pre>
                     </div>
@@ -348,19 +361,43 @@ mailer.use(loggerPlugin);</pre>
                         </div>
                         <div>
                             <code class="font-mono text-sm bg-gray-100 dark:bg-gray-700 px-3 py-1 rounded">port?: number</code>
-                            <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">SMTP server port (default: 587 for non-secure, 465 for secure)</p>
+                            <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">SMTP server port (default: 465 when <code>secure</code> is true, otherwise 587)</p>
                         </div>
                         <div>
                             <code class="font-mono text-sm bg-gray-100 dark:bg-gray-700 px-3 py-1 rounded">secure?: boolean</code>
-                            <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">Use SSL/TLS connection (default: false)</p>
+                            <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">Implicit TLS from the first byte, usually port 465 (default: false; STARTTLS is used when the server offers it)</p>
                         </div>
                         <div>
-                            <code class="font-mono text-sm bg-gray-100 dark:bg-gray-700 px-3 py-1 rounded">auth?: AuthOptions</code>
-                            <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">Authentication credentials</p>
+                            <code class="font-mono text-sm bg-gray-100 dark:bg-gray-700 px-3 py-1 rounded">auth?: { type?, user, pass?, accessToken? }</code>
+                            <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">Credentials; <code>type</code> is <code>'plain' | 'login' | 'cram-md5' | 'xoauth2'</code> (chosen from the server's offer when omitted)</p>
                         </div>
                         <div>
                             <code class="font-mono text-sm bg-gray-100 dark:bg-gray-700 px-3 py-1 rounded">rateLimit?: number</code>
-                            <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">Rate limit in messages per second</p>
+                            <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">Rate limit in messages per second (default: 0, no limit)</p>
+                        </div>
+                        <div>
+                            <code class="font-mono text-sm bg-gray-100 dark:bg-gray-700 px-3 py-1 rounded">requireTLS?: boolean</code>
+                            <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">Fail with <code>ETLS</code> instead of authenticating or sending in plain text when the server does not offer STARTTLS (default: false; the provider factory methods set it)</p>
+                        </div>
+                        <div>
+                            <code class="font-mono text-sm bg-gray-100 dark:bg-gray-700 px-3 py-1 rounded">tls?: { rejectUnauthorized?, minVersion?, ciphers?, ca?, servername? }</code>
+                            <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">TLS settings. Certificates are verified by default; use <code>ca</code> to trust a private CA instead of disabling verification</p>
+                        </div>
+                        <div>
+                            <code class="font-mono text-sm bg-gray-100 dark:bg-gray-700 px-3 py-1 rounded">pool?: boolean | { max?, idle?, acquire? }</code>
+                            <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">Use several connections in parallel; <code>maxConnections</code> (default: 5) and <code>maxMessages</code> per connection (default: 100) apply</p>
+                        </div>
+                        <div>
+                            <code class="font-mono text-sm bg-gray-100 dark:bg-gray-700 px-3 py-1 rounded">connectionTimeout? / greetingTimeout? / socketTimeout?</code>
+                            <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">Timeouts in ms (defaults: 10000 / 5000 / 60000)</p>
+                        </div>
+                        <div>
+                            <code class="font-mono text-sm bg-gray-100 dark:bg-gray-700 px-3 py-1 rounded">name?: string</code>
+                            <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">Client hostname sent with EHLO/HELO (default: 'localhost')</p>
+                        </div>
+                        <div>
+                            <code class="font-mono text-sm bg-gray-100 dark:bg-gray-700 px-3 py-1 rounded">logger?: boolean | Logger, debug?: boolean</code>
+                            <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">Logging; credentials are masked in the debug log</p>
                         </div>
                     </div>
                 </div>
@@ -373,8 +410,8 @@ mailer.use(loggerPlugin);</pre>
                             <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">Sender address (required)</p>
                         </div>
                         <div>
-                            <code class="font-mono text-sm bg-gray-100 dark:bg-gray-700 px-3 py-1 rounded">to: string | Address | Array</code>
-                            <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">Recipient(s) (required)</p>
+                            <code class="font-mono text-sm bg-gray-100 dark:bg-gray-700 px-3 py-1 rounded">to? / cc? / bcc?: string | Address | Array&lt;string | Address&gt;</code>
+                            <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">Recipients (at least one of <code>to</code>, <code>cc</code>, <code>bcc</code> is required)</p>
                         </div>
                         <div>
                             <code class="font-mono text-sm bg-gray-100 dark:bg-gray-700 px-3 py-1 rounded">subject: string</code>
@@ -386,11 +423,15 @@ mailer.use(loggerPlugin);</pre>
                         </div>
                         <div>
                             <code class="font-mono text-sm bg-gray-100 dark:bg-gray-700 px-3 py-1 rounded">html?: string</code>
-                            <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">HTML body</p>
+                            <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">HTML body (<code>text</code> or <code>html</code> is required)</p>
                         </div>
                         <div>
                             <code class="font-mono text-sm bg-gray-100 dark:bg-gray-700 px-3 py-1 rounded">attachments?: Attachment[]</code>
-                            <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">File attachments</p>
+                            <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">Each with <code>filename</code>, and <code>content</code> (string, Buffer or readable stream) or <code>path</code>; optional <code>contentType</code>, <code>cid</code> for inline images, <code>encoding</code></p>
+                        </div>
+                        <div>
+                            <code class="font-mono text-sm bg-gray-100 dark:bg-gray-700 px-3 py-1 rounded">headers? / priority? / messageId? / inReplyTo? / references? / date?</code>
+                            <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">Extra headers and threading fields. CR/LF in any header value is rejected with <code>ECONFIG</code>; non-ASCII values are RFC 2047 encoded</p>
                         </div>
                     </div>
                 </div>
@@ -401,79 +442,29 @@ mailer.use(loggerPlugin);</pre>
                 <div class="grid md:grid-cols-2 gap-6">
                     <div>
                         <h4 class="font-semibold mb-2">send(message: Message)</h4>
-                        <p class="text-sm text-gray-600 dark:text-gray-300 mb-2">Send an email message</p>
-                        <p class="text-xs text-gray-500 dark:text-gray-400">Returns: Promise&lt;SendResult&gt;</p>
+                        <p class="text-sm text-gray-600 dark:text-gray-300 mb-2">Send an email message. Rejects with a <code>MailerError</code> on failure</p>
+                        <p class="text-xs text-gray-500 dark:text-gray-400">Returns: Promise&lt;SendResult&gt; (<code>messageId</code>, <code>accepted</code>, <code>rejected</code>, <code>response</code>, <code>envelope</code>)</p>
                     </div>
                     <div>
                         <h4 class="font-semibold mb-2">verify()</h4>
-                        <p class="text-sm text-gray-600 dark:text-gray-300 mb-2">Verify SMTP connection</p>
+                        <p class="text-sm text-gray-600 dark:text-gray-300 mb-2">Connect (and authenticate) to check the settings. Resolves <code>false</code> instead of throwing</p>
                         <p class="text-xs text-gray-500 dark:text-gray-400">Returns: Promise&lt;boolean&gt;</p>
                     </div>
                     <div>
                         <h4 class="font-semibold mb-2">close()</h4>
-                        <p class="text-sm text-gray-600 dark:text-gray-300 mb-2">Close the mailer connection</p>
+                        <p class="text-sm text-gray-600 dark:text-gray-300 mb-2">Uninstall plugins and close the connection(s)</p>
                         <p class="text-xs text-gray-500 dark:text-gray-400">Returns: Promise&lt;void&gt;</p>
                     </div>
                     <div>
                         <h4 class="font-semibold mb-2">use(plugin: Plugin)</h4>
-                        <p class="text-sm text-gray-600 dark:text-gray-300 mb-2">Install a plugin</p>
+                        <p class="text-sm text-gray-600 dark:text-gray-300 mb-2">Install a plugin (<code>unuse(name)</code> removes it, <code>getInstalledPlugins()</code> lists them)</p>
                         <p class="text-xs text-gray-500 dark:text-gray-400">Returns: this</p>
                     </div>
+                    <div>
+                        <h4 class="font-semibold mb-2">Events</h4>
+                        <p class="text-sm text-gray-600 dark:text-gray-300 mb-2"><code>beforeSend</code> (message), <code>afterSend</code> (result), <code>close</code>, and <code>error</code>. <code>error</code> is only emitted when a listener is registered; failures always reject the <code>send()</code> promise</p>
+                    </div>
                 </div>
-            </div>
-        </div>
-    </section>
-
-    <!-- Comparison Section -->
-    <section class="py-20 bg-white dark:bg-gray-800">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="text-center mb-16">
-                <h2 class="text-4xl font-bold mb-4">Comparison with Nodemailer</h2>
-                <p class="text-xl text-gray-600 dark:text-gray-300">See how we stack up against the competition</p>
-            </div>
-
-            <div class="overflow-x-auto">
-                <table class="w-full bg-white dark:bg-gray-700 rounded-xl overflow-hidden">
-                    <thead class="bg-purple-600 text-white">
-                        <tr>
-                            <th class="px-6 py-4 text-left">Feature</th>
-                            <th class="px-6 py-4 text-center">@oxog/mailer</th>
-                            <th class="px-6 py-4 text-center">Nodemailer</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-gray-200 dark:divide-gray-600">
-                        <tr>
-                            <td class="px-6 py-4 font-medium">Dependencies</td>
-                            <td class="px-6 py-4 text-center text-green-600 font-semibold">0</td>
-                            <td class="px-6 py-4 text-center text-red-600">50+</td>
-                        </tr>
-                        <tr>
-                            <td class="px-6 py-4 font-medium">Bundle Size</td>
-                            <td class="px-6 py-4 text-center text-green-600 font-semibold">~50KB</td>
-                            <td class="px-6 py-4 text-center text-red-600">~1MB+</td>
-                        </tr>
-                        <tr>
-                            <td class="px-6 py-4 font-medium">TypeScript</td>
-                            <td class="px-6 py-4 text-center text-green-600 font-semibold">Native</td>
-                            <td class="px-6 py-4 text-center text-yellow-600">Third-party types</td>
-                        </tr>
-                        <tr>
-                            <td class="px-6 py-4 font-medium">Plugin System</td>
-                            <td class="px-6 py-4 text-center text-green-600 font-semibold">Built-in</td>
-                            <td class="px-6 py-4 text-center text-yellow-600">Limited</td>
-                        </tr>
-                        <tr>
-                            <td class="px-6 py-4 font-medium">OAuth2</td>
-                            <td class="px-6 py-4 text-center text-green-600 font-semibold">Built-in</td>
-                            <td class="px-6 py-4 text-center text-yellow-600">Plugin required</td>
-                        </tr>
-                        <tr>
-                            <td class="px-6 py-4 font-medium">Modern API</td>
-                            <td class="px-6 py-4 text-center text-green-600 font-semibold">Promise-based</td>
-                            <td class="px-6 py-4 text-center text-yellow-600">Callback + Promise</td>
-                        </tr>
-                    </tbody>
-                </table>
             </div>
         </div>
     </section>
@@ -487,7 +478,7 @@ mailer.use(loggerPlugin);</pre>
                         <div class="text-2xl">📧</div>
                         <div>
                             <h3 class="text-lg font-bold">@oxog/mailer</h3>
-                            <p class="text-sm text-gray-400">v1.1.0</p>
+                            <p class="text-sm text-gray-400">v1.2.0</p>
                         </div>
                     </div>
                     <p class="text-gray-400 text-sm">Zero-dependency SMTP mailer for modern Node.js applications.</p>
@@ -499,7 +490,7 @@ mailer.use(loggerPlugin);</pre>
                         <li><a href="#getting-started" class="hover:text-white transition-colors">Getting Started</a></li>
                         <li><a href="#examples" class="hover:text-white transition-colors">Examples</a></li>
                         <li><a href="#api" class="hover:text-white transition-colors">API Reference</a></li>
-                        <li><a href="https://github.com/ersinkoc/mailer/blob/main/BUG_REPORT.md" class="hover:text-white transition-colors">Bug Reports</a></li>
+                        <li><a href="https://github.com/ersinkoc/mailer/issues/new/choose" class="hover:text-white transition-colors">Bug Reports</a></li>
                     </ul>
                 </div>
 
@@ -508,7 +499,6 @@ mailer.use(loggerPlugin);</pre>
                     <ul class="space-y-2 text-sm text-gray-400">
                         <li><a href="https://github.com/ersinkoc/mailer" class="hover:text-white transition-colors">GitHub</a></li>
                         <li><a href="https://github.com/ersinkoc/mailer/issues" class="hover:text-white transition-colors">Issues</a></li>
-                        <li><a href="https://github.com/ersinkoc/mailer/discussions" class="hover:text-white transition-colors">Discussions</a></li>
                     </ul>
                 </div>
 
