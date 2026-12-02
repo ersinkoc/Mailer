@@ -11,7 +11,13 @@ const { version } = JSON.parse(readFileSync(require.resolve('@oxog/mailer/packag
 
 assert.equal(VERSION, version);
 // ESM and CommonJS are separate builds with the same exports (classes are separate copies).
-assert.deepEqual(Object.keys(commonjs).sort(), ['ErrorCodes', 'Mailer', 'MailerError', 'SimpleEncoding', 'VERSION']);
+assert.deepEqual(Object.keys(commonjs).sort(), [
+  'ErrorCodes',
+  'Mailer',
+  'MailerError',
+  'SimpleEncoding',
+  'VERSION',
+]);
 assert.deepEqual(commonjs.ErrorCodes, ErrorCodes);
 assert.equal(commonjs.VERSION, VERSION);
 for (const [name, value] of Object.entries({ Mailer, MailerError, SimpleEncoding })) {

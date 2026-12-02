@@ -182,7 +182,9 @@ describe('Mailer', () => {
     });
 
     it('should reject an invalid date instead of sending "Date: Invalid Date"', async () => {
-      await expect(mailer.send({ ...validMessage, date: new Date('not a date') })).rejects.toMatchObject({
+      await expect(
+        mailer.send({ ...validMessage, date: new Date('not a date') }),
+      ).rejects.toMatchObject({
         code: ErrorCodes.INVALID_CONFIG,
       });
       expect(mockClient.send).not.toHaveBeenCalled();

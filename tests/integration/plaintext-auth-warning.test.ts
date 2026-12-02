@@ -36,7 +36,11 @@ describe('authentication without TLS', () => {
     const server = await FakeSmtpServer.start({ extensions: ['AUTH PLAIN'], users: { u: 'p' } });
     try {
       for (let i = 0; i < 2; i++) {
-        const mailer = new Mailer({ host: '127.0.0.1', port: server.port, auth: { user: 'u', pass: 'p' } });
+        const mailer = new Mailer({
+          host: '127.0.0.1',
+          port: server.port,
+          auth: { user: 'u', pass: 'p' },
+        });
         await mailer.send(message);
         await mailer.close();
       }
