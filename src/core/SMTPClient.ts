@@ -38,6 +38,19 @@ interface Envelope {
   to: string[];
 }
 
+/** The plain-text authentication warning is emitted once per process. */
+let plaintextAuthWarned = false;
+
+function warnPlaintextAuth(host: string): void {
+  if (plaintextAuthWarned) return;
+  plaintextAuthWarned = true;
+  process.emitWarning(
+    `@oxog/mailer: credentials for ${host} are sent without TLS because the server does not offer STARTTLS. ` +
+      'Set requireTLS: true to refuse such sessions, or secure: true for implicit TLS.',
+    { type: 'SecurityWarning', code: 'MAILER_PLAINTEXT_AUTH' },
+  );
+}
+
 /** Header names that are generated from `Message` fields and cannot be overridden. */
 const FORBIDDEN_HEADERS = ['from', 'to', 'cc', 'bcc', 'subject', 'date', 'message-id'];
 const HEADER_NAME = /^[A-Za-z0-9-]+$/;
@@ -135,6 +148,10 @@ export class SMTPClient extends EventEmitter {
       }
 
       if (this.options.auth) {
+        // Only when credentials will actually go out (the server offers AUTH)
+        if (!connection.isSecure() && connection.getCapabilities().auth?.length) {
+          warnPlaintextAuth(this.options.host);
+        }
         await new SMTPAuth(connection).authenticate(this.options.auth);
       }
     } catch (error) {

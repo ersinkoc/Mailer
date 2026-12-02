@@ -136,7 +136,10 @@ process alive; call `mailer.close()` to send `QUIT` and close it.
 With `secure: false` (port 587/25) the client upgrades with STARTTLS whenever
 the server offers it. If the server does not offer it the session continues in
 plain text unless `requireTLS: true` is set, which is recommended whenever you
-authenticate. Certificates are always verified unless you set
+authenticate. When credentials are sent over such a plain-text session, the
+first time in a process Node.js prints a `SecurityWarning` (code
+`MAILER_PLAINTEXT_AUTH`); set `requireTLS: true` (or `secure: true`) to refuse
+plain-text sessions instead. Certificates are always verified unless you set
 `tls.rejectUnauthorized: false`; to trust a private CA, pass it as `tls.ca`.
 
 ## Message Format
@@ -156,7 +159,7 @@ interface Message {
   references?: string;                       // Message references
   inReplyTo?: string;                        // Reply-to message ID
   messageId?: string;                        // Custom Message-ID (without or with <>)
-  date?: Date;                               // Send date (default: now)
+  date?: Date;                               // Send date (default: now; an invalid Date is rejected with ECONFIG)
 }
 
 interface Address {
@@ -213,8 +216,8 @@ try {
 | `ECONNTIMEOUT` | `CONNECTION_TIMEOUT` | Connection, greeting or socket timeout |
 | `ETLS` | `TLS_FAILED` | STARTTLS failed (e.g. untrusted certificate) or `requireTLS` could not be met |
 | `EAUTH` | `AUTH_FAILED` | Authentication failed or no supported mechanism |
-| `ESENDER` | `INVALID_SENDER` | Sender missing or refused by the server (`MAIL FROM`) |
-| `ERECIPIENT` | `INVALID_RECIPIENT` | Invalid address, or every recipient was refused |
+| `ESENDER` | `INVALID_SENDER` | Sender missing, not a valid address, or refused by the server (`MAIL FROM`) |
+| `ERECIPIENT` | `INVALID_RECIPIENT` | Invalid recipient address, or every recipient was refused |
 | `EMESSAGE` | `MESSAGE_REJECTED` | Message refused after `DATA`, or larger than the server's `SIZE` |
 | `ECONFIG` | `INVALID_CONFIG` | Invalid options or message fields (including CR/LF in headers) |
 | `EENCODING` | `ENCODING_ERROR` | Content cannot be sent with the requested encoding |

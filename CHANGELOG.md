@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- An invalid `from` address is now reported with code `ESENDER` (`ErrorCodes.INVALID_SENDER`), as
+  documented for sender problems, instead of `ERECIPIENT`. Recipient addresses still use
+  `ERECIPIENT`.
+- Authenticating over a session without TLS (the server offers no STARTTLS and `requireTLS` is not
+  set) now emits a one-time `SecurityWarning` (code `MAILER_PLAINTEXT_AUTH`) through
+  `process.emitWarning`. Sending still works; set `requireTLS: true` to refuse such sessions.
+
+### Fixed
+
+- An invalid `message.date` (for example `new Date('foo')`) was sent as the header
+  `Date: Invalid Date`. It is now rejected with `ECONFIG` before connecting.
+
 ## [1.3.1] - 2026-12-02
 
 ### Fixed

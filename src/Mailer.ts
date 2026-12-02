@@ -165,6 +165,19 @@ export class Mailer extends EventEmitter {
       );
     }
 
+    if (
+      message.date !== undefined &&
+      (!(message.date instanceof Date) || Number.isNaN(message.date.getTime()))
+    ) {
+      throw new MailerError(
+        'Invalid message.date: it must be a valid Date',
+        ErrorCodes.INVALID_CONFIG,
+        undefined,
+        undefined,
+        'Pass a valid Date, or omit message.date to use the current time',
+      );
+    }
+
     // Validate email addresses
     this.validateAddresses('from', [message.from]);
 
@@ -197,7 +210,7 @@ export class Mailer extends EventEmitter {
       if (typeof email !== 'string' || !emailRegex.test(email) || /[\r\n]/.test(text)) {
         throw new MailerError(
           `Invalid email address in ${field}: ${email}`,
-          ErrorCodes.INVALID_RECIPIENT,
+          field === 'from' ? ErrorCodes.INVALID_SENDER : ErrorCodes.INVALID_RECIPIENT,
           undefined,
           undefined,
           'Provide valid email addresses',

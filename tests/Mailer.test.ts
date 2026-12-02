@@ -181,6 +181,22 @@ describe('Mailer', () => {
       });
     });
 
+    it('should reject an invalid date instead of sending "Date: Invalid Date"', async () => {
+      await expect(mailer.send({ ...validMessage, date: new Date('not a date') })).rejects.toMatchObject({
+        code: ErrorCodes.INVALID_CONFIG,
+      });
+      expect(mockClient.send).not.toHaveBeenCalled();
+    });
+
+    it('should report an invalid sender address as INVALID_SENDER', async () => {
+      await expect(mailer.send({ ...validMessage, from: 'not-an-email' })).rejects.toMatchObject({
+        code: ErrorCodes.INVALID_SENDER,
+      });
+      await expect(mailer.send({ ...validMessage, to: 'not-an-email' })).rejects.toMatchObject({
+        code: ErrorCodes.INVALID_RECIPIENT,
+      });
+    });
+
     it('should require at least one recipient', async () => {
       const invalidMessage = { ...validMessage };
       delete invalidMessage.to;
@@ -277,7 +293,7 @@ describe('Mailer', () => {
 
       await expect(mailer.send(invalidMessage)).rejects.toThrow(MailerError);
       await expect(mailer.send(invalidMessage)).rejects.toMatchObject({
-        code: ErrorCodes.INVALID_RECIPIENT,
+        code: ErrorCodes.INVALID_SENDER,
         message: expect.stringContaining('Invalid email address') as unknown,
       });
     });
