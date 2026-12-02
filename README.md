@@ -97,7 +97,7 @@ interface MailerOptions {
   };
   tls?: {
     rejectUnauthorized?: boolean;  // Verify server certificate (default: true)
-    minVersion?: string;           // Minimum TLS version
+    minVersion?: 'TLSv1' | 'TLSv1.1' | 'TLSv1.2' | 'TLSv1.3'; // Minimum TLS version
     ciphers?: string;              // Allowed cipher suites
     ca?: string | Buffer | Array<string | Buffer>; // Extra trusted CA certificates
     servername?: string;           // Name to verify (default: host, unless host is an IP)
@@ -147,7 +147,7 @@ plain-text sessions instead. Certificates are always verified unless you set
 ```typescript
 interface Message {
   from: string | Address;                    // Sender address
-  to: string | Address | Array<string | Address>;  // Recipients
+  to?: string | Address | Array<string | Address>; // Recipients (at least one of to, cc, bcc)
   cc?: string | Address | Array<string | Address>; // CC recipients
   bcc?: string | Address | Array<string | Address>; // BCC recipients
   subject: string;                           // Email subject
