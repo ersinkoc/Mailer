@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-02
+
 ### Documentation
 
 - README examples are now tested (`tests/readme/`): the Quick Start, provider factory, error handling and plugin examples run against the local fake SMTP server, the `MailerOptions` / `Message` listings are compared with the exported types, and a drift guard fails when the README changes without the test. The listings were corrected to match the types: `Message.to` is optional (at least one of `to`, `cc` or `bcc` is required), and `tls.minVersion` is `'TLSv1' | 'TLSv1.1' | 'TLSv1.2' | 'TLSv1.3'`, not any string.
