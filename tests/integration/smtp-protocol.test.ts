@@ -588,6 +588,28 @@ describe('header safety and encoding', () => {
 
     expect(data).toContain('=00=FF=80=3D=0AA');
   });
+
+  it('sends internationalized domains in their ASCII (punycode) form', async () => {
+    const server = await startServer();
+    await within(
+      createMailer(server).send({
+        ...message,
+        from: { name: 'Ä', address: 'a@bücher.example' },
+        to: 'user@münchen.de',
+      }),
+      4000,
+    );
+    const received = server.messages[0];
+    expect(received?.from).toBe('a@xn--bcher-kva.example');
+    expect(received?.to).toEqual(['user@xn--mnchen-3ya.de']);
+    expect(header(received?.data ?? '', 'To')).toBe('user@xn--mnchen-3ya.de');
+    // eslint-disable-next-line no-control-regex
+    expect(/[^\x00-\x7f]/.test(received?.data ?? '')).toBe(false);
+  });
+
+  it('validates the address that is used, not a <...> inside the display name', async () => {
+    await refused({ to: '"Help <help@example.com>" <not-an-email>' });
+  });
 });
 
 describe('client options and message features', () => {

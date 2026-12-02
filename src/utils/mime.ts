@@ -2,6 +2,7 @@
  * Header helpers: CR/LF injection checks, RFC 2047 encoded-words, RFC 2231
  * parameters, address formatting and RFC 5322 folding.
  */
+import { domainToASCII } from 'url';
 import { type Address } from '../types';
 import { MailerError, ErrorCodes } from '../errors/MailerError';
 
@@ -55,17 +56,35 @@ export function formatDisplayName(name: string): string {
   return `"${name.replace(/[\\"]/g, '\\$&')}"`;
 }
 
+/**
+ * Converts an internationalized domain (`user@münchen.de`) to its ASCII form
+ * (`user@xn--mnchen-3ya.de`): raw UTF-8 is not allowed in SMTP commands or
+ * headers without SMTPUTF8. The local part is left as it is.
+ */
+function asciiDomain(address: string): string {
+  const at = address.lastIndexOf('@');
+  const domain = address.slice(at + 1);
+  if (at === -1 || PLAIN_TEXT.test(domain)) return address;
+  const ascii = domainToASCII(domain);
+  return ascii ? `${address.slice(0, at)}@${ascii}` : address;
+}
+
 /** Normalises `"Name" <a@b>`, `Name <a@b>`, `a@b` or an `Address` object. */
 export function parseAddress(input: string | Address): Address {
-  if (typeof input !== 'string') return input;
+  if (typeof input !== 'string') {
+    return typeof input.address === 'string'
+      ? { ...input, address: asciiDomain(input.address) }
+      : input;
+  }
   const match = /^\s*(.*?)\s*<([^<>]*)>\s*$/.exec(input);
-  if (!match) return { address: input.trim() };
+  if (!match) return { address: asciiDomain(input.trim()) };
 
   let name = match[1] ?? '';
   if (name.length >= 2 && name.startsWith('"') && name.endsWith('"')) {
     name = name.slice(1, -1).replace(/\\(.)/g, '$1');
   }
-  return name ? { name, address: (match[2] ?? '').trim() } : { address: (match[2] ?? '').trim() };
+  const address = asciiDomain((match[2] ?? '').trim());
+  return name ? { name, address } : { address };
 }
 
 export function formatAddress(input: string | Address): string {

@@ -2,6 +2,7 @@ import { EventEmitter } from 'events';
 import { SMTPClient } from './core/SMTPClient';
 import { type MailerOptions, type Message, type SendResult, type Plugin } from './types';
 import { MailerError, ErrorCodes } from './errors/MailerError';
+import { parseAddress } from './utils/mime';
 
 export class Mailer extends EventEmitter {
   private client: SMTPClient;
@@ -205,9 +206,9 @@ export class Mailer extends EventEmitter {
     }
   }
 
+  /** The address the message is actually sent to (the last `<...>`, not the first). */
   private extractEmail(addr: string): string {
-    const match = addr.match(/<([^>]+)>/);
-    return match ? (match[1] ?? addr) : addr;
+    return parseAddress(addr).address;
   }
 
   public async verify(): Promise<boolean> {

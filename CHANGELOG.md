@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Addresses with an internationalized domain (`user@münchen.de`) were sent as raw UTF-8 in
+  `MAIL FROM` / `RCPT TO` and in the `From` / `To` / `Cc` headers, which servers without
+  SMTPUTF8 reject. The domain is now sent in its ASCII (punycode) form
+  (`user@xn--mnchen-3ya.de`). Non-ASCII local parts are unchanged.
+- Address validation checked the first `<...>` in an address string while the message went to
+  the last one, so `'"Help <help@example.com>" <not-an-email>'` passed validation and was sent
+  to `not-an-email`. Validation now checks the address that is actually used.
+
 ## [1.3.0] - 2026-12-02
 
 ### Changed

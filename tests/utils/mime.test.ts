@@ -93,3 +93,18 @@ describe('mime helpers', () => {
     expect(foldHeader('X-Spaces', 'a  b')).toBe('X-Spaces: a  b');
   });
 });
+
+describe('internationalized domains', () => {
+  it('converts the domain to ASCII and keeps everything else', () => {
+    expect(parseAddress('user@münchen.de')).toEqual({ address: 'user@xn--mnchen-3ya.de' });
+    expect(parseAddress('"Ä" <a@bücher.example>')).toEqual({
+      name: 'Ä',
+      address: 'a@xn--bcher-kva.example',
+    });
+    expect(parseAddress({ name: 'N', address: 'x@例え.jp' })).toEqual({
+      name: 'N',
+      address: 'x@xn--r8jz45g.jp',
+    });
+    expect(parseAddress('a@Example.COM')).toEqual({ address: 'a@Example.COM' });
+  });
+});
