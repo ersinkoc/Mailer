@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-03
+
 ### Security
 
 - Parsing an address string (`from`, `to`, `cc`, `bcc` given as `Name <address>` or a bare address) took cubic time on long runs of whitespace, so `send()` with an untrusted, oversized address could block the event loop for seconds to minutes before validation rejected it. The address is now parsed in linear time; accepted formats and parsed results are unchanged.
