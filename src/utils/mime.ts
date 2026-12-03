@@ -76,14 +76,16 @@ export function parseAddress(input: string | Address): Address {
       ? { ...input, address: asciiDomain(input.address) }
       : input;
   }
-  const match = /^\s*(.*?)\s*<([^<>]*)>\s*$/.exec(input);
-  if (!match) return { address: asciiDomain(input.trim()) };
+  // Same language as /^\s*(.*?)\s*<([^<>]*)>\s*$/, but linear: the overlapping
+  // quantifiers of that pattern took cubic time on long whitespace runs.
+  const match = /<([^<>]*)>\s*$/.exec(input);
+  let name = match ? input.slice(0, match.index).trim() : '';
+  if (!match || /[\n\r\u2028\u2029]/.test(name)) return { address: asciiDomain(input.trim()) };
 
-  let name = match[1] ?? '';
   if (name.length >= 2 && name.startsWith('"') && name.endsWith('"')) {
     name = name.slice(1, -1).replace(/\\(.)/g, '$1');
   }
-  const address = asciiDomain((match[2] ?? '').trim());
+  const address = asciiDomain((match[1] ?? '').trim());
   return name ? { name, address } : { address };
 }
 

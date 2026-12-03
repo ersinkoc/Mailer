@@ -44,6 +44,18 @@ describe('mime helpers', () => {
     expect(decodeWords(formatDisplayName('Jöhn'))).toBe('Jöhn');
   });
 
+  it('parses long whitespace-only address strings in linear time', () => {
+    const input = ' '.repeat(2000) + 'x';
+    const start = performance.now();
+    expect(parseAddress(input)).toEqual({ address: 'x' });
+    expect(performance.now() - start).toBeLessThan(500);
+    expect(parseAddress('  A  B \t<a@example.com>  ')).toEqual({
+      name: 'A  B',
+      address: 'a@example.com',
+    });
+    expect(parseAddress('A\nB <a@example.com>')).toEqual({ address: 'A\nB <a@example.com>' });
+  });
+
   it('parses and formats address strings', () => {
     expect(parseAddress('a@example.com')).toEqual({ address: 'a@example.com' });
     expect(parseAddress(' <a@example.com> ')).toEqual({ address: 'a@example.com' });
