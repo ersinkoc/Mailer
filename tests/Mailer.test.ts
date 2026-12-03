@@ -71,6 +71,18 @@ describe('Mailer', () => {
       expect(() => new Mailer(invalidOptions)).toThrow('Invalid port number');
     });
 
+    it('rejects timeouts that Node timers cannot represent (they fired after 1 ms)', () => {
+      for (const name of ['connectionTimeout', 'greetingTimeout', 'socketTimeout']) {
+        for (const value of [Infinity, 2 ** 31, -1]) {
+          expect(() => new Mailer({ ...validOptions, [name]: value })).toThrow(
+            `Invalid ${name}: ${value}`,
+          );
+        }
+        expect(() => new Mailer({ ...validOptions, [name]: 2 ** 31 - 1 })).not.toThrow();
+        expect(() => new Mailer({ ...validOptions, [name]: 0 })).not.toThrow();
+      }
+    });
+
     it('should throw error for missing username in auth', () => {
       const invalidOptions = {
         ...validOptions,

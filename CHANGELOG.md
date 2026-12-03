@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `connectionTimeout`, `greetingTimeout` and `socketTimeout` accepted values that Node.js
+  timers cannot represent. Above 2147483647 ms (for example `Infinity` meant as "no
+  timeout") the timer fired after 1 ms, so every `send()` failed at once with
+  `No greeting from the server after Infinityms`; a negative or infinite `socketTimeout`
+  made `send()` reject with a raw `RangeError` instead of a `MailerError`. The constructor
+  now rejects such values with `INVALID_CONFIG`; `0` (and an unset option) still means the
+  default.
+
 ## [1.4.2] - 2026-12-03
 
 ### Security

@@ -4,6 +4,9 @@ import { type MailerOptions, type Message, type SendResult, type Plugin } from '
 import { MailerError, ErrorCodes } from './errors/MailerError';
 import { parseAddress } from './utils/mime';
 
+/** The longest delay Node.js timers support (about 24.8 days). */
+const MAX_TIMEOUT = 2 ** 31 - 1;
+
 export class Mailer extends EventEmitter {
   private client: SMTPClient;
   private plugins: Map<string, Plugin> = new Map();
@@ -36,6 +39,21 @@ export class Mailer extends EventEmitter {
         undefined,
         'Port must be between 1 and 65535',
       );
+    }
+
+    // Node runs a timer longer than 2^31-1 ms (e.g. Infinity) after 1 ms and rejects
+    // negative socket timeouts, so such a value would make every send fail.
+    for (const name of ['connectionTimeout', 'greetingTimeout', 'socketTimeout'] as const) {
+      const value = options[name];
+      if (typeof value === 'number' && (value < 0 || value > MAX_TIMEOUT)) {
+        throw new MailerError(
+          `Invalid ${name}: ${value}`,
+          ErrorCodes.INVALID_CONFIG,
+          undefined,
+          undefined,
+          `${name} must be between 0 (default) and ${MAX_TIMEOUT} ms`,
+        );
+      }
     }
 
     if (options.auth) {
