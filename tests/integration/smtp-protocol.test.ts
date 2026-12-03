@@ -8,6 +8,7 @@ import { type MailerOptions, type Message } from '../../src/types';
 import {
   FakeSmtpServer,
   type FakeSmtpServerOptions,
+  type Session,
   TLS_CERT,
   decodeWords,
   header,
@@ -180,6 +181,36 @@ describe('SMTP delivery', () => {
       }),
       2000,
     );
+  });
+
+  it('close() fails a send still waiting for a connection instead of opening a new one', async () => {
+    let held: Session | undefined;
+    let mailReceived!: () => void;
+    const received = new Promise<void>((resolve) => (mailReceived = resolve));
+    const server = await startServer({
+      onCommand: (line, session) => {
+        if (line.startsWith('MAIL') && !held) {
+          held = session;
+          mailReceived();
+          return []; // hold the reply until close() has been called
+        }
+        return undefined;
+      },
+    });
+    const mailer = createMailer(server, { maxConnections: 1 });
+    const first = mailer.send(message).catch((error: unknown) => error);
+    const queued = mailer.send(message).catch((error: unknown) => error);
+    await within(received, 4000);
+
+    const closing = mailer.close();
+    held?.write('250 2.1.0 Ok\r\n');
+    await within(closing, 4000);
+    await within(first, 4000);
+
+    const error = await within(queued, 4000);
+    expect(error).toBeInstanceOf(MailerError);
+    expect((error as MailerError).code).toBe(ErrorCodes.CONNECTION_FAILED);
+    expect(server.sessions).toHaveLength(1);
   });
 });
 

@@ -59,6 +59,8 @@ export class SMTPClient extends EventEmitter {
   private options: NormalizedOptions;
   private connections: PooledConnection[] = [];
   private waiters: Array<() => void> = [];
+  /** Bumped by close(): a send started before it must not open a new connection. */
+  private closeCount = 0;
   private nextSendTime = 0;
 
   constructor(options: MailerOptions) {
@@ -160,10 +162,20 @@ export class SMTPClient extends EventEmitter {
     }
   }
 
-  private async acquire(): Promise<PooledConnection> {
+  private async acquire(generation = this.closeCount): Promise<PooledConnection> {
     const deadline = this.poolOptions.acquire ? Date.now() + this.poolOptions.acquire : Infinity;
 
     for (;;) {
+      if (this.closeCount !== generation) {
+        throw new MailerError(
+          'Connection closed',
+          ErrorCodes.CONNECTION_FAILED,
+          undefined,
+          undefined,
+          'The client was closed before a connection was available for this message',
+        );
+      }
+
       // Forget connections that died while idle.
       this.connections = this.connections.filter(
         (entry) => entry.busy || entry.connection.getState() === SMTPState.READY,
@@ -269,12 +281,13 @@ export class SMTPClient extends EventEmitter {
 
   public async send(message: Message): Promise<SendResult> {
     // Build (and validate) the whole message before touching the network.
+    const generation = this.closeCount;
     const envelope = this.createEnvelope(message);
     const messageId = this.normalizeMessageId(message.messageId) ?? this.generateMessageId();
     const data = await this.buildMessageData(message, messageId);
 
     await this.throttle();
-    const entry = await this.acquire();
+    const entry = await this.acquire(generation);
     let reusable = true;
 
     try {
@@ -696,6 +709,9 @@ export class SMTPClient extends EventEmitter {
   public async close(): Promise<void> {
     const entries = this.connections;
     this.connections = [];
+    this.closeCount++;
+    // Sends waiting for a free connection fail now instead of opening a new one.
+    for (const wake of this.waiters.splice(0)) wake();
     for (const entry of entries) {
       if (entry.idleTimer) clearTimeout(entry.idleTimer);
     }

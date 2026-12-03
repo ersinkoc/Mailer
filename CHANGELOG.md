@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A `send()` still waiting for a free connection (or for the rate limiter) when `close()` was called opened a new SMTP connection after `close()` had resolved. Nothing closed that connection any more (`close()` on a closed `Mailer` returns early), so the socket stayed open. Such sends now fail with `CONNECTION_FAILED`; a `send()` on the `SMTPClient` made after `close()` still connects as before.
+
 ## [1.4.1] - 2026-12-02
 
 ### Documentation
