@@ -1,6 +1,6 @@
 {
   "name": "@oxog/mailer",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "description": "Zero-dependency email sending library for Node.js with SMTP protocol implementation",
   "type": "module",
   "main": "./dist/index.cjs",
