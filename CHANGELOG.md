@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `unuse()` left the plugin installed when its `uninstall()` threw, so it could not be
   installed again and `close()` uninstalled it a second time. It still throws `EPLUGIN`, but
   the plugin is removed.
+- A custom `logger` whose method threw (or returned a rejected promise) failed the `send()`
+  it was logging, or left an unhandled rejection. Logger errors are now logged with
+  `console.error` (prefixed `[@oxog/mailer] The logger threw:`) and the send continues.
 
 ## [1.4.3] - 2026-12-04
 

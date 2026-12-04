@@ -235,7 +235,9 @@ try {
 promise; they are also emitted as `error` events only when you have added an
 `error` listener, so an unhandled event can never crash your process. An error
 thrown by your `error` listener is logged with `console.error` and never
-replaces the original error or stops `close()`.
+replaces the original error or stops `close()`. The same holds for a custom
+`logger`: if one of its methods throws (or returns a rejected promise), that error
+is logged with `console.error` and the send carries on.
 
 ## Plugin System
 

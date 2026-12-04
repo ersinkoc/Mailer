@@ -820,6 +820,32 @@ describe('client options and message features', () => {
     }
   });
 
+  it('a throwing or rejecting custom logger does not fail the send', async () => {
+    const server = await startServer();
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      for (const debug of [
+        (): never => {
+          throw new Error('logger down');
+        },
+        (): Promise<never> => Promise.reject(new Error('logger down')),
+      ]) {
+        const noop = (): undefined => undefined;
+        const mailer = createMailer(server, {
+          debug: true,
+          // eslint-disable-next-line @typescript-eslint/no-misused-promises -- an async logger is what this test covers
+          logger: { debug, info: noop, warn: noop, error: noop },
+        });
+        await expect(mailer.send(message)).resolves.toMatchObject({ accepted: [message.to] });
+        await mailer.close();
+      }
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(spy).toHaveBeenCalledWith('[@oxog/mailer] The logger threw:', expect.any(Error));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('forwards idle connection errors to Mailer error listeners', async () => {
     const server = await startServer();
     const mailer = createMailer(server, { socketTimeout: 100 });

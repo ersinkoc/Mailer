@@ -690,7 +690,20 @@ export class SMTPClient extends EventEmitter {
     if (typeof this.options.logger === 'object') {
       const logger = this.options.logger as unknown as { [key: string]: unknown };
       if (typeof logger[level] === 'function') {
-        (logger[level] as (message: string, ...args: unknown[]) => void)(message, ...args);
+        // The logger only observes: its errors never fail the SMTP work that is being logged.
+        const report = (error: unknown): void => {
+          console.error('[@oxog/mailer] The logger threw:', error);
+        };
+        try {
+          const result: unknown = (
+            logger[level] as (message: string, ...args: unknown[]) => unknown
+          )(message, ...args);
+          if (result && typeof (result as { then?: unknown }).then === 'function') {
+            (result as PromiseLike<unknown>).then(undefined, report);
+          }
+        } catch (error) {
+          report(error);
+        }
       }
     } else if (this.options.debug) {
       // eslint-disable-next-line no-console
