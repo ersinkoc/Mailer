@@ -131,9 +131,36 @@ export class Mailer extends EventEmitter {
     }
   }
 
-  private emitError(error: unknown): void {
-    if (this.listenerCount('error') > 0) {
+  /**
+   * Emits `error` when someone listens. Without a listener, errors the caller also receives
+   * (a rejected send or close) stay silent; `unheard: 'log'` marks errors nobody waits for
+   * (user callbacks), which are then logged with console.error instead of being lost.
+   */
+  private emitError(error: unknown, unheard: 'silent' | 'log' = 'silent'): void {
+    if (this.listenerCount('error') === 0) {
+      if (unheard === 'log') console.error('[@oxog/mailer]', error);
+      return;
+    }
+    try {
       this.emit('error', error);
+    } catch (listenerError) {
+      // A throwing error listener never replaces the original error or stops the caller's work.
+      console.error('[@oxog/mailer] An error listener threw:', listenerError);
+    }
+  }
+
+  /** Reports the rejection of a promise a plugin's install()/uninstall() returned (not awaited). */
+  private reportPluginRejection(result: unknown, message: string): void {
+    if (result && typeof (result as { then?: unknown }).then === 'function') {
+      (result as PromiseLike<unknown>).then(undefined, (error: unknown) => {
+        this.emitError(
+          new MailerError(
+            `${message}: ${error instanceof Error ? error.message : String(error)}`,
+            ErrorCodes.PLUGIN_ERROR,
+          ),
+          'log',
+        );
+      });
     }
   }
 
@@ -266,8 +293,9 @@ export class Mailer extends EventEmitter {
     }
 
     try {
-      plugin.install(this);
+      const result: unknown = plugin.install(this);
       this.plugins.set(plugin.name, plugin);
+      this.reportPluginRejection(result, `Failed to install plugin '${plugin.name}'`);
       return this;
     } catch (error) {
       throw new MailerError(
@@ -291,16 +319,20 @@ export class Mailer extends EventEmitter {
 
     try {
       if (plugin.uninstall) {
-        plugin.uninstall();
+        const result: unknown = plugin.uninstall();
+        this.reportPluginRejection(result, `Failed to uninstall plugin '${pluginName}'`);
       }
-      this.plugins.delete(pluginName);
-      return this;
     } catch (error) {
       throw new MailerError(
         `Failed to uninstall plugin '${pluginName}': ${(error as Error).message}`,
         ErrorCodes.PLUGIN_ERROR,
       );
+    } finally {
+      // Removed even when uninstall() throws, so it can be installed again and close()
+      // does not uninstall it a second time.
+      this.plugins.delete(pluginName);
     }
+    return this;
   }
 
   public getInstalledPlugins(): string[] {
@@ -317,7 +349,8 @@ export class Mailer extends EventEmitter {
       for (const [name, plugin] of this.plugins) {
         try {
           if (plugin.uninstall) {
-            plugin.uninstall();
+            const result: unknown = plugin.uninstall();
+            this.reportPluginRejection(result, `Error uninstalling plugin '${name}'`);
           }
         } catch (error) {
           this.emitError(
@@ -325,6 +358,7 @@ export class Mailer extends EventEmitter {
               `Error uninstalling plugin '${name}': ${(error as Error).message}`,
               ErrorCodes.PLUGIN_ERROR,
             ),
+            'log',
           );
         }
       }
@@ -360,6 +394,7 @@ export class Mailer extends EventEmitter {
             `Error in ${event} event handler: ${(error as Error).message}`,
             ErrorCodes.PLUGIN_ERROR,
           ),
+          'log',
         );
       }
     });

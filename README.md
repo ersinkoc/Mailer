@@ -233,7 +233,9 @@ try {
 
 `Mailer` is an `EventEmitter`. Errors are reported through the rejected
 promise; they are also emitted as `error` events only when you have added an
-`error` listener, so an unhandled event can never crash your process.
+`error` listener, so an unhandled event can never crash your process. An error
+thrown by your `error` listener is logged with `console.error` and never
+replaces the original error or stops `close()`.
 
 ## Plugin System
 
@@ -258,8 +260,12 @@ mailer.use(customPlugin);
 ```
 
 `beforeSend` receives the message after validation and `afterSend` the send
-result. Errors thrown by these handlers do not stop the send; they are emitted
-as `error` events (`EPLUGIN`) when an `error` listener is registered. The
+result. Errors thrown by these handlers (or a promise they return that rejects)
+do not stop the send; they are emitted as `error` events (`EPLUGIN`), or logged
+with `console.error` (prefixed `[@oxog/mailer]`) when no `error` listener is
+registered. The same applies to a rejected promise from an async `install()` /
+`uninstall()` and to `uninstall()` errors during `close()`. `unuse()` throws
+`EPLUGIN` when `uninstall()` throws, but still removes the plugin. The
 library has no template engine: escape any untrusted data you put into `html`
 yourself.
 

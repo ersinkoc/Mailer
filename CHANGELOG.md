@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Errors from `beforeSend` / `afterSend` handlers and from plugin `uninstall()` during
+  `close()` were dropped silently when no `error` listener was registered, and a rejected
+  promise from an async plugin `install()` / `uninstall()` was an unhandled rejection. They
+  are now emitted as `error` events (`EPLUGIN`) as before, or logged with `console.error`
+  (prefixed `[@oxog/mailer]`) when nobody listens. Failures that already reject `send()` or
+  `close()` are not logged.
+- An `error` listener that threw aborted `close()` halfway (remaining plugins not
+  uninstalled, connections left open, the mailer not marked closed) and made `send()` and
+  `close()` reject with the listener's error instead of the original one; on a forwarded
+  connection error it escaped as an uncaught exception. The listener's error is now logged
+  with `console.error` and the original work and error are kept.
+- `unuse()` left the plugin installed when its `uninstall()` threw, so it could not be
+  installed again and `close()` uninstalled it a second time. It still throws `EPLUGIN`, but
+  the plugin is removed.
+
 ## [1.4.3] - 2026-12-04
 
 ### Fixed

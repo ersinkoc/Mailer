@@ -2,7 +2,7 @@ import type { Mock, Mocked } from 'vitest';
 import { Mailer } from '../src/Mailer';
 import { SMTPClient } from '../src/core/SMTPClient';
 import { MailerError, ErrorCodes } from '../src/errors/MailerError';
-import { type MailerOptions, type Message, type Plugin } from '../src/types';
+import { type MailerOptions, type Message, type Plugin, type SendResult } from '../src/types';
 
 vi.mock('../src/core/SMTPClient');
 
@@ -524,10 +524,39 @@ describe('Mailer', () => {
 
       mailer.use(errorPlugin);
 
-      expect(() => mailer.unuse('error-plugin')).toThrow(MailerError);
       expect(() => mailer.unuse('error-plugin')).toThrow(
         "Failed to uninstall plugin 'error-plugin'",
       );
+      // Removed anyway: it can be installed again and close() does not uninstall it twice
+      expect(mailer.getInstalledPlugins()).not.toContain('error-plugin');
+      expect(() => mailer.unuse('error-plugin')).toThrow("Plugin 'error-plugin' is not installed");
+      expect(() => mailer.use(errorPlugin)).not.toThrow();
+    });
+
+    it('reports the rejection of an async install() or uninstall()', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      try {
+        mailer.use({
+          name: 'async-plugin',
+          // eslint-disable-next-line @typescript-eslint/no-misused-promises -- an async plugin, as users write one
+          install: async () => {
+            throw new Error('install failed');
+          },
+          // eslint-disable-next-line @typescript-eslint/no-misused-promises -- an async plugin, as users write one
+          uninstall: async () => {
+            throw new Error('uninstall failed');
+          },
+        });
+        mailer.unuse('async-plugin');
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        expect(consoleError.mock.calls.map((call) => (call[1] as Error).message)).toEqual([
+          "Failed to install plugin 'async-plugin': install failed",
+          "Failed to uninstall plugin 'async-plugin': uninstall failed",
+        ]);
+      } finally {
+        consoleError.mockRestore();
+      }
     });
 
     it('should handle plugin without uninstall method', () => {
@@ -594,6 +623,63 @@ describe('Mailer', () => {
           message: expect.stringContaining("Error uninstalling plugin 'error-plugin'") as unknown,
         }),
       );
+    });
+
+    it('finishes closing when the error listener throws', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      try {
+        const uninstalled: string[] = [];
+        for (const name of ['a', 'b']) {
+          mailer.use({
+            name,
+            install: vi.fn(),
+            uninstall: () => {
+              uninstalled.push(name);
+              throw new Error(`${name} failed`);
+            },
+          });
+        }
+        mailer.on('error', () => {
+          throw new Error('listener failed');
+        });
+
+        await expect(mailer.close()).resolves.toBeUndefined();
+
+        expect(uninstalled).toEqual(['a', 'b']);
+        expect(mailer.getInstalledPlugins()).toEqual([]);
+        expect(mockClient.close).toHaveBeenCalledTimes(1);
+        expect(consoleError).toHaveBeenCalledWith(
+          '[@oxog/mailer] An error listener threw:',
+          expect.objectContaining({ message: 'listener failed' }),
+        );
+      } finally {
+        consoleError.mockRestore();
+      }
+    });
+
+    it('logs plugin uninstall errors when no error listener is registered', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      try {
+        mailer.use({
+          name: 'error-plugin',
+          install: vi.fn(),
+          uninstall: () => {
+            throw new Error('Uninstall failed');
+          },
+        });
+
+        await mailer.close();
+
+        expect(consoleError).toHaveBeenCalledWith(
+          '[@oxog/mailer]',
+          expect.objectContaining({
+            code: ErrorCodes.PLUGIN_ERROR,
+            message: "Error uninstalling plugin 'error-plugin': Uninstall failed",
+          }),
+        );
+      } finally {
+        consoleError.mockRestore();
+      }
     });
 
     it('should emit close event', async () => {
@@ -765,6 +851,45 @@ describe('Mailer', () => {
           message: expect.stringContaining('Error in beforeSend event handler') as unknown,
         }),
       );
+    });
+
+    it('logs event handler errors when no error listener is registered', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      try {
+        mockClient.send.mockResolvedValue({ messageId: '<id>' } as SendResult);
+        mailer.on('afterSend', async () => {
+          await Promise.resolve();
+          throw new Error('afterSend failed');
+        });
+
+        await expect(mailer.send(validMessage)).resolves.toEqual({ messageId: '<id>' });
+
+        expect(consoleError).toHaveBeenCalledWith(
+          '[@oxog/mailer]',
+          expect.objectContaining({
+            code: ErrorCodes.PLUGIN_ERROR,
+            message: 'Error in afterSend event handler: afterSend failed',
+          }),
+        );
+      } finally {
+        consoleError.mockRestore();
+      }
+    });
+
+    it('rejects send() with the SMTP error even when the error listener throws', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      try {
+        const smtpError = new Error('550 rejected');
+        mockClient.send.mockRejectedValue(smtpError);
+        mailer.on('error', () => {
+          throw new Error('listener failed');
+        });
+
+        await expect(mailer.send(validMessage)).rejects.toBe(smtpError);
+        expect(consoleError).toHaveBeenCalledTimes(1);
+      } finally {
+        consoleError.mockRestore();
+      }
     });
   });
 });
