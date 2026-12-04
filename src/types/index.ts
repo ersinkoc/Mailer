@@ -106,7 +106,10 @@ export interface PoolOptions {
   max?: number;
   /** Not used: connections are opened on demand. */
   min?: number;
-  /** Close a pooled connection after it has been idle this many ms. */
+  /**
+   * Close a pooled connection after it has been idle this many ms. Unset, `0`, or a
+   * value above 2^31-1 (such as `Infinity`) keeps idle connections open.
+   */
   idle?: number;
   /** Fail a send that waited this many ms for a free connection. */
   acquire?: number;

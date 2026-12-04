@@ -669,6 +669,18 @@ describe('client options and message features', () => {
     expect(server.sessions).toHaveLength(2);
   });
 
+  it('keeps pooled connections open when pool.idle is above the timer maximum', async () => {
+    const server = await startServer();
+    const mailer = createMailer(server, { pool: { idle: Infinity } });
+
+    await mailer.send(message);
+    // Node runs an Infinity timer after 1 ms; wait well past that.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    await mailer.send(message);
+    expect(server.sessions).toHaveLength(1);
+  });
+
   it('spaces messages according to rateLimit', async () => {
     const server = await startServer();
     const mailer = createMailer(server, { rateLimit: 10 });

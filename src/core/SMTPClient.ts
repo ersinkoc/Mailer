@@ -24,6 +24,9 @@ import { randomBytes } from 'crypto';
 import { promises as fs } from 'fs';
 import { basename } from 'path';
 
+/** The longest delay Node.js timers support (about 24.8 days). */
+const MAX_TIMER_DELAY = 2 ** 31 - 1;
+
 type NormalizedOptions = Required<Omit<MailerOptions, 'auth'>> & { auth?: MailerOptions['auth'] };
 
 interface PooledConnection {
@@ -256,7 +259,13 @@ export class SMTPClient extends EventEmitter {
     if (!reusable || !alive || entry.messages >= this.options.maxMessages) {
       this.remove(entry);
       void entry.connection.quit();
-    } else if (this.options.pool && this.poolOptions.idle) {
+    } else if (
+      this.options.pool &&
+      this.poolOptions.idle &&
+      // Node runs timers above 2^31-1 ms (e.g. Infinity) after 1 ms; such an
+      // idle time means "keep the connection", like an unset one.
+      this.poolOptions.idle <= MAX_TIMER_DELAY
+    ) {
       entry.idleTimer = setTimeout(() => {
         if (entry.busy) return;
         this.remove(entry);

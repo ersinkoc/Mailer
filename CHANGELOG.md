@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   made `send()` reject with a raw `RangeError` instead of a `MailerError`. The constructor
   now rejects such values with `INVALID_CONFIG`; `0` (and an unset option) still means the
   default.
+- `pool.idle` above 2147483647 ms (for example `Infinity`, meant as "never close idle
+  connections") closed every pooled connection about 1 ms after its send, because Node.js
+  runs such timers at once, so each `send()` opened and authenticated a new connection.
+  Such a value now keeps idle connections open, like an unset or `0` `pool.idle`.
 
 ### Documentation
 
