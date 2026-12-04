@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now rejects such values with `INVALID_CONFIG`; `0` (and an unset option) still means the
   default.
 
+### Documentation
+
+- README options listing and `MailerOptions.port` JSDoc: a missing, `0` or `NaN` port uses
+  the default for the `secure` setting (587, or 465 with `secure: true`), so
+  `Number(process.env.SMTP_PORT)` of an unset variable falls back to it; a port outside
+  1-65535 throws `INVALID_CONFIG`; a non-integer port such as `587.5` is accepted by the
+  constructor, but every send then rejects with Node's `ERR_SOCKET_BAD_PORT` `RangeError`.
+
 ## [1.4.2] - 2026-12-03
 
 ### Security

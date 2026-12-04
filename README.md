@@ -85,7 +85,11 @@ const gmailOAuth = Mailer.createGmailOAuth2Client('user@gmail.com', 'access-toke
 ```typescript
 interface MailerOptions {
   host: string;                    // SMTP server hostname
-  port?: number;                   // SMTP server port (default: 587 for non-secure, 465 for secure)
+  port?: number;                   // SMTP server port (default: 587 for non-secure, 465 for secure).
+                                   // A missing, 0 or NaN port uses that default; a port outside
+                                   // 1-65535 throws INVALID_CONFIG; a non-integer port (e.g. 587.5)
+                                   // is accepted but every send rejects with Node's RangeError
+                                   // ERR_SOCKET_BAD_PORT
   secure?: boolean;                // Implicit TLS from the first byte, usually port 465 (default: false)
   requireTLS?: boolean;            // Fail if the server does not offer STARTTLS (default: false;
                                    // the provider factory methods set it to true)

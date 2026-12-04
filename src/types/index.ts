@@ -60,6 +60,13 @@ export interface TLSOptions {
 
 export interface MailerOptions {
   host: string;
+  /**
+   * SMTP server port (default: 587, or 465 with `secure`). A missing, `0` or `NaN` port
+   * uses that default, so `Number(process.env.SMTP_PORT)` of an unset variable falls back
+   * to it. A port outside 1-65535 is rejected with `INVALID_CONFIG`. A non-integer port
+   * (e.g. `587.5`) is not rejected here, but every send then fails with Node's
+   * `ERR_SOCKET_BAD_PORT` `RangeError`.
+   */
   port?: number;
   /** Use implicit TLS from the first byte (usually port 465). */
   secure?: boolean;
